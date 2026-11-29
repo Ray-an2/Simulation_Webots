@@ -1,0 +1,36 @@
+# ===== Java : fichiers compilés =====
+# Webots recompile les contrôleurs Java au lancement de la simulation
+*.class
+Base/Java workspace/Controller/bin/
+
+# ===== C : fichiers de compilation (Supervisor, tutoriels) =====
+# Webots les régénère avec le Makefile
+build/
+*.o
+*.d
+*.exe
+
+# ===== Webots : état local de l'interface =====
+# .wbproj : point de vue, fenêtres ouvertes... propre à chaque utilisateur
+# .<monde>.jpg : vignette générée à l'enregistrement d'un monde
+*.wbproj
+**/worlds/.*.jpg
+
+# ===== IDE =====
+# Eclipse : l'espace de travail (.metadata) est local, mais on garde le
+# projet Controller (.project, .classpath, .settings) pour l'autocomplétion
+.metadata/
+# IntelliJ IDEA
+.idea/
+*.iml
+# VS Code
+.vscode/
+
+# ===== Fichiers verrous LibreOffice / Word (rapport ouvert) =====
+.~lock.*#
+~$*
+
+# ===== Système =====
+Thumbs.db
+desktop.ini
+.DS_Store
