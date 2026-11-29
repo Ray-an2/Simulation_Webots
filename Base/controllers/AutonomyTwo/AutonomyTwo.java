@@ -1,12 +1,13 @@
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import com.cyberbotics.webots.controller.Camera;
 import com.cyberbotics.webots.controller.CameraRecognitionObject;
 import com.cyberbotics.webots.controller.DistanceSensor;
 import com.cyberbotics.webots.controller.LED;
 import com.cyberbotics.webots.controller.Motor;
-import com.cyberbotics.webots.controller.PositionSensor;
 import com.cyberbotics.webots.controller.Robot;
 
 public class AutonomyTwo extends Robot {
@@ -14,18 +15,29 @@ public class AutonomyTwo extends Robot {
 	private DistanceSensor[] distanceSensor;	
 	private Motor leftMotor;
 	private Motor rightMotor;
-	private PositionSensor leftMotorSensor;
-	private PositionSensor rightMotorSensor;
-	private double encoder_unit=159.23;
-	private Odometry odometry;	
 	private Camera camera;
 	private LED[] leds;
-	
-	
+
+	// ===== Constantes de réglage (vitesses en % de la vitesse max, cf. move()) =====
+	/** C0 : vitesse d'avance pendant l'exploration */
+	private static final double EXPLORATION_SPEED = 50;
+	/** C0 : écart maximal de vitesse entre les deux roues dû à la dérive (en %) */
+	private static final double MAX_DRIFT = 10;
+	/** C0 : variation maximale de la dérive à chaque pas (en %) */
+	private static final double DRIFT_STEP = 1;
+	/** C3 : seuil IR au-dessus duquel on considère qu'il y a un obstacle (repos ≈ 67) */
+	private static final double IR_THRESHOLD = 100;
+	/** C3 : vitesse de rotation sur place pendant l'évitement */
+	private static final double ROTATION_SPEED = 30;
+
+	// ===== État interne (volontairement minimal : l'agent est réactif) =====
+	private final Random random = new Random();
+	/** C0 : dérive courante, positive = le robot tourne à gauche */
+	private double drift = 0;
+
+
 	public AutonomyTwo() {
 		timeStep = 64;  // set the control time step
-		
-		odometry = new Odometry(); // to compute a relative position (if needed)
 
 		// Sensors initialization 
 		// IR distance sensors
@@ -53,12 +65,6 @@ public class AutonomyTwo extends Robot {
 		rightMotor.setPosition(Double.POSITIVE_INFINITY);
 		leftMotor.setVelocity(0.0);
 		rightMotor.setVelocity(0.0);
-		
-		// Motor sensors : to compute relative position
-		leftMotorSensor = this.getPositionSensor("left wheel sensor");
-		rightMotorSensor = this.getPositionSensor("right wheel sensor");
-		leftMotorSensor.enable(timeStep);
-		rightMotorSensor.enable(timeStep);
 
 		// LEDS
 		leds = new LED[10];
@@ -77,122 +83,66 @@ public class AutonomyTwo extends Robot {
 	/**
 	 * The main method of the robot behaviour
 	 */	
-	public void run() {
-		// if necessary - allow the computation of the relative position of the robot
-		initLocalisation(); 
+	public void run() {	
 		
 		// main control loop: perform simulation steps of timeStep milliseconds
 		// and leave the loop when the simulation is over
 		while (step(timeStep) != -1) {
-			
+			// 1. Perception : on relit les capteurs à chaque pas, sans rien mémoriser
+			double[] ps = readDistanceSensorValues();
+
+			// 2. Subsomption : les couches sont essayées de la plus prioritaire à la
+			// moins prioritaire. Chaque méthode renvoie true si sa condition est vraie,
+			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
+			// Le || s'arrête au premier true : les couches du dessous ne sont pas
+			// consultées, c'est exactement la suppression (S) du schéma.
+			// Les couches C1, C2, C4 et C5 seront ajoutées ici à leur place.
+			boolean handled = avoidanceLayer(ps)
+					|| explorationLayer();
 		}
 	}
-	
 
 	/**
-	 * Initialisation of the computation of the relative position of the robot
+	 * C3 Évitement : active si un capteur avant (ps0, ps1 à droite, ps6, ps7 à
+	 * gauche) dépasse IR_THRESHOLD. Le robot tourne alors sur place, du côté
+	 * opposé à l'obstacle, jusqu'à ce que l'avant soit dégagé.
+	 * @param ps valeurs des 8 capteurs IR
+	 * @return true si un obstacle est devant (la couche a commandé les moteurs)
 	 */
-	private void initLocalisation() {		
-		step(timeStep);
-		odometry.track_start_pos(encoder_unit * leftMotorSensor.getValue(), encoder_unit * rightMotorSensor.getValue());
-		odometry.setX(0);
-		odometry.setY(0);
-		odometry.setTheta(Math.PI/2);		
+	private boolean avoidanceLayer(double[] ps) {
+		boolean obstacleAhead = ps[0] > IR_THRESHOLD || ps[1] > IR_THRESHOLD
+				|| ps[6] > IR_THRESHOLD || ps[7] > IR_THRESHOLD;
+		if (!obstacleAhead) {
+			return false;  // rien devant : on laisse la main aux couches du dessous
+		}
+
+		// On compare l'intensité des deux côtés pour savoir où est l'obstacle
+		double rightFront = ps[0] + ps[1];
+		double leftFront = ps[6] + ps[7];
+		if (rightFront > leftFront) {
+			move(-ROTATION_SPEED, ROTATION_SPEED);   // obstacle à droite : rotation sur place vers la gauche
+		} else {
+			move(ROTATION_SPEED, -ROTATION_SPEED);   // obstacle à gauche : rotation sur place vers la droite
+		}
+		return true;
 	}
-	
-	
+
 	/**
-	 * To call to compute in real time its own relative position
-	 * @param print : true if the relative position must be printed in the console 
+	 * C0 Exploration : toujours active (couche la plus basse, elle commande
+	 * quand aucune autre couche ne le fait). Le robot avance avec une légère
+	 * dérive aléatoire pour ne pas repasser toujours par le même chemin.
+	 * @return toujours true
 	 */
-	protected void localise(boolean print) {
-		odometry.track_step_pos(encoder_unit * leftMotorSensor.getValue(), encoder_unit * rightMotorSensor.getValue());
-		if(print) {
-			Double[] pos=getPosition();
-			System.out.println("Position : "+pos[0]+","+pos[1]);
-		}
+	private boolean explorationLayer() {
+		// Marche aléatoire : la dérive change un peu à chaque pas au lieu d'être
+		// retirée au hasard à chaque fois, sinon le robot tremblerait sur place.
+		drift += (random.nextDouble() * 2 - 1) * DRIFT_STEP;
+		drift = Math.max(-MAX_DRIFT, Math.min(MAX_DRIFT, drift));
+
+		// drift > 0 : la roue droite va plus vite, le robot tourne à gauche
+		move(EXPLORATION_SPEED - drift / 2, EXPLORATION_SPEED + drift / 2);
+		return true;
 	}
-
-	
-	/**
-	 * Get the computed relative position of the robot (x;y)
-	 * The starting point is always (0;0)
-	 * @return
-	 */
-	protected Double[] getPosition() {
-		return new Double[] {odometry.getX(),odometry.getY()};
-	}
-	
-	/**
-	 * Move towards a position (xObj;yObj) within the relative coordinate system of the robot
-	 * @param xObj
-	 * @param yObj
-	 * @param left power of the left motor
-	 * @param right power of the right motor
-	 */
-	@SuppressWarnings("unused")
-	private void moveTowards(Double xObj, Double yObj, double left, double right) {
-		double theta_goal=0;
-		double eps=0.05;
-		boolean error=false;
-		if(Math.abs(odometry.getX() - xObj) < eps) {
-			if(Math.abs(odometry.getY() - yObj) < eps) {
-				error=true;
-				System.err.println("Erreur de localisation : ("+odometry.getX()+","+odometry.getY()+") --> ("+xObj+","+yObj+")");
-			}
-			else if(odometry.getY()>yObj) {
-				theta_goal=3*Math.PI/2;
-			}
-			else {
-				theta_goal=Math.PI/2;
-			}
-
-		}
-		else if(odometry.getX() > xObj) {
-			if(Math.abs(odometry.getY() - yObj) < eps) {
-				theta_goal=Math.PI;
-			}
-			else if(odometry.getY()>yObj) {
-				theta_goal=(5*Math.PI/4);
-			}
-			else {
-				theta_goal=3*Math.PI/4;
-			}
-		}
-		else {
-			if(Math.abs(odometry.getY() - yObj) < eps) {
-				theta_goal=0;
-			}
-			else if(odometry.getY()>yObj) {
-				theta_goal=(7*Math.PI/4);
-			}
-			else {
-				theta_goal=Math.PI/4;
-			}
-		}
-
-		if(!error) {
-			double mon_theta=odometry.getTheta();
-
-			if(mon_theta > 3 * Math.PI / 2 && theta_goal < Math.PI / 2)
-				theta_goal += 2 * Math.PI;
-			else if(mon_theta < Math.PI / 2 && theta_goal > 3 * Math.PI / 2)
-				mon_theta += 2 * Math.PI;
-
-			if(Math.abs(mon_theta - theta_goal) > eps) {
-				if(mon_theta - theta_goal > theta_goal - mon_theta) {				
-					move(left,right/2);
-				}
-				else {								
-					move(left/2,right);
-				}
-			}
-			else {
-				move(left,right);
-			}
-		}
-	}
-
 	
 	/**
 	 * 
@@ -210,7 +160,7 @@ public class AutonomyTwo extends Robot {
 	}
 
 	/**
-	 * Set powers to left and right motors
+	 *  Set powers to left and right motors
 	 * @param left : a value between [-100;100]%
 	 * @param right : a value between [-100;100]%
 	 */
@@ -275,105 +225,11 @@ public class AutonomyTwo extends Robot {
 		}
 		return robots;		
 	}
-
+	
 
 	public static void main(String[] args) {
 		AutonomyTwo controller = new AutonomyTwo();
 		controller.run();
-	}
-	
-	/**
-	 * Do NOT modify
-	 * Private class providing tools to compute a relative position for the robot
-	 */
-	private class Odometry{
-		private double wheel_distance;
-		private double wheel_conversion_left;
-		private double wheel_conversion_right;
-		private double pos_left_prev;
-		private double pos_right_prev;
-		private double x;
-		private double y;
-		private double theta;
-
-		private double increments_per_tour = 1000.0;   // from e-puck.org
-		private double axis_wheel_ratio = 1.4134;      // from e-puck.org
-		private double wheel_diameter_left = 0.0416;   // from e-puck.org
-		private double wheel_diameter_right = 0.0416;  // from e-puck.org
-		private double scaling_factor = 0.976;         // default is 1
-
-		public Odometry() {
-			// TODO Auto-generated constructor stub
-		}
-
-		public int track_start_pos(double pos_left, double pos_right) {
-			x=0;
-			y=0;
-			theta =0;
-
-			pos_left_prev=pos_left;
-			pos_right_prev=pos_right;
-
-			wheel_distance = axis_wheel_ratio * scaling_factor * (wheel_diameter_left + wheel_diameter_right) / 2;
-			wheel_conversion_left = wheel_diameter_left * scaling_factor * Math.PI / increments_per_tour;
-			wheel_conversion_right = wheel_diameter_right * scaling_factor * Math.PI / increments_per_tour;
-
-			return 1;
-		}
-
-		public void track_step_pos(double pos_left, double pos_right) {
-			double delta_pos_left, delta_pos_right;
-			double delta_left, delta_right, delta_theta, theta2;
-			double delta_x, delta_y;
-
-			delta_pos_left = pos_left - pos_left_prev;
-			delta_pos_right = pos_right - pos_right_prev;
-			delta_left = delta_pos_left * wheel_conversion_left;
-			delta_right = delta_pos_right * wheel_conversion_right;
-			delta_theta = (delta_right - delta_left) / wheel_distance;
-			theta2 = theta + delta_theta * 0.5;
-			delta_x = (delta_left + delta_right) * 0.5 * Math.cos(theta2);
-			delta_y = (delta_left + delta_right) * 0.5 * Math.sin(theta2);
-
-			x += delta_x;
-			y += delta_y;
-			theta += delta_theta;
-
-			if(theta < 0)
-				theta +=2 * Math.PI;
-			if(theta > 2 * Math.PI)
-				theta -=2 * Math.PI;
-
-			pos_left_prev = pos_left;
-			pos_right_prev = pos_right;
-		}
-
-		public double getX() {
-			return x;
-		}
-
-		public void setX(double x) {
-			this.x = x;
-		}
-
-		public double getY() {
-			return y;
-		}
-
-		public void setY(double y) {
-			this.y = y;
-		}
-
-		public double getTheta() {
-			return theta;
-		}
-
-		public void setTheta(double theta) {
-			this.theta = theta;
-		}
-
-
-
 	}
 	
 }
