@@ -29,6 +29,14 @@ public class AutonomyTwo extends Robot {
 	private static final double IR_THRESHOLD = 100;
 	/** C3 : vitesse de rotation sur place pendant l'évitement */
 	private static final double ROTATION_SPEED = 30;
+	/** C2 : vitesse de base quand la cible est à la limite de portée de la caméra */
+	private static final double ATTRACTION_MAX_SPEED = 60;
+	/** C2 : vitesse de base quand la cible est juste devant le robot */
+	private static final double ATTRACTION_MIN_SPEED = 20;
+	/** C2 : gain de rotation k (y est en mètres, |y| reste sous 0,25 m environ) */
+	private static final double TURN_GAIN = 5;
+	/** Portée de la reconnaissance de la caméra (maxRange du PROTO), en mètres */
+	private static final double CAMERA_RANGE = 0.5;
 
 	// ===== État interne (volontairement minimal : l'agent est réactif) =====
 	private final Random random = new Random();
@@ -90,14 +98,17 @@ public class AutonomyTwo extends Robot {
 		while (step(timeStep) != -1) {
 			// 1. Perception : on relit les capteurs à chaque pas, sans rien mémoriser
 			double[] ps = readDistanceSensorValues();
+			// null si la caméra ne reconnaît pas la cible à ce pas
+			CameraRecognitionObject target = targetDetected(cameraDetection());
 
 			// 2. Subsomption : les couches sont essayées de la plus prioritaire à la
 			// moins prioritaire. Chaque méthode renvoie true si sa condition est vraie,
 			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
 			// Le || s'arrête au premier true : les couches du dessous ne sont pas
 			// consultées, c'est exactement la suppression (S) du schéma.
-			// Les couches C1, C2, C4 et C5 seront ajoutées ici à leur place.
+			// Les couches C1, C4 et C5 seront ajoutées ici à leur place.
 			boolean handled = avoidanceLayer(ps)
+					|| attractionLayer(target)
 					|| explorationLayer();
 		}
 	}
@@ -125,6 +136,45 @@ public class AutonomyTwo extends Robot {
 			move(ROTATION_SPEED, -ROTATION_SPEED);   // obstacle à gauche : rotation sur place vers la droite
 		}
 		return true;
+	}
+
+	/**
+	 * C2 Attraction : active si la caméra reconnaît la cible. Le robot avance
+	 * en tournant vers elle, d'autant plus fort qu'elle est décalée sur le côté,
+	 * et ralentit à mesure qu'il s'en approche.
+	 * @param target la cible reconnue par la caméra, ou null
+	 * @return true si la cible est vue (la couche a commandé les moteurs)
+	 */
+	private boolean attractionLayer(CameraRecognitionObject target) {
+		if (target == null) {
+			return false;  // cible non vue : on laisse la main aux couches du dessous
+		}
+
+		// Position de la cible dans le repère de la caméra :
+		// x = profondeur (devant le robot), y = décalage latéral (> 0 à gauche)
+		double[] position = target.getPosition();
+		double x = position[0];
+		double y = position[1];
+
+		// V diminue avec x : rapide quand la cible est loin, lent quand elle est proche
+		double depthRatio = Math.min(x / CAMERA_RANGE, 1);
+		double speed = ATTRACTION_MIN_SPEED + (ATTRACTION_MAX_SPEED - ATTRACTION_MIN_SPEED) * depthRatio;
+
+		// vG = V(1 - k.y), vD = V(1 + k.y) : cible à gauche (y > 0), la roue droite
+		// va plus vite et le robot tourne à gauche
+		double left = speed * (1 - TURN_GAIN * y);
+		double right = speed * (1 + TURN_GAIN * y);
+		move(clampSpeed(left), clampSpeed(right));
+		return true;
+	}
+
+	/**
+	 * Borne une vitesse à l'intervalle accepté par move()
+	 * @param speed vitesse en %
+	 * @return la vitesse ramenée dans [-100, 100]
+	 */
+	private double clampSpeed(double speed) {
+		return Math.max(-100, Math.min(100, speed));
 	}
 
 	/**
