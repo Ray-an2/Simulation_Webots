@@ -35,6 +35,10 @@ public class AutonomyTwo extends Robot {
 	private static final double ATTRACTION_MIN_SPEED = 20;
 	/** C2 : gain de rotation k (y est en mètres, |y| reste sous 0,25 m environ) */
 	private static final double TURN_GAIN = 5;
+	/** C5 : profondeur x (en mètres) sous laquelle la cible est considérée atteinte.
+	 *  x est mesuré jusqu'au centre de la cible (cube de 10 cm), donc la face
+	 *  avant de la cible est à environ x - 0,05 m de la caméra. */
+	private static final double STOP_DISTANCE = 0.1;
 	/** Portée de la reconnaissance de la caméra (maxRange du PROTO), en mètres */
 	private static final double CAMERA_RANGE = 0.5;
 
@@ -106,11 +110,34 @@ public class AutonomyTwo extends Robot {
 			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
 			// Le || s'arrête au premier true : les couches du dessous ne sont pas
 			// consultées, c'est exactement la suppression (S) du schéma.
-			// Les couches C1, C4 et C5 seront ajoutées ici à leur place.
-			boolean handled = avoidanceLayer(ps)
+			// Les couches C1 et C4 seront ajoutées ici à leur place.
+			// C5 est au-dessus de C3 : en arrivant, les IR voient aussi la cible
+			// et C3 ferait tourner le robot au lieu de l'arrêter.
+			boolean handled = stopLayer(target)
+					|| avoidanceLayer(ps)
 					|| attractionLayer(target)
 					|| explorationLayer();
 		}
+	}
+
+	/**
+	 * C5 Arrêt : active si la caméra voit la cible à moins de STOP_DISTANCE.
+	 * Le robot s'arrête et allume ses LEDs pour signaler qu'il a atteint la cible.
+	 * Pas de mémoire : une fois arrêté, la cible reste visible et proche, donc
+	 * la condition reste vraie aux pas suivants et le robot ne repart pas.
+	 * @param target la cible reconnue par la caméra, ou null
+	 * @return true si la cible est atteinte (la couche a commandé les moteurs)
+	 */
+	private boolean stopLayer(CameraRecognitionObject target) {
+		if (target == null || target.getPosition()[0] > STOP_DISTANCE) {
+			return false;  // cible non vue ou encore loin : on laisse la main aux couches du dessous
+		}
+
+		move(0, 0);
+		for (int i = 0; i < leds.length; i++) {
+			setLED(i, true);
+		}
+		return true;
 	}
 
 	/**
