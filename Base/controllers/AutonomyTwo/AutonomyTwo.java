@@ -21,14 +21,20 @@ public class AutonomyTwo extends Robot {
 	// ===== Constantes de réglage (vitesses en % de la vitesse max, cf. move()) =====
 	/** C0 : vitesse d'avance pendant l'exploration */
 	private static final double EXPLORATION_SPEED = 50;
-	/** C0 : écart maximal de vitesse entre les deux roues dû à la dérive (en %) */
-	private static final double MAX_DRIFT = 10;
+	/** C0 : écart maximal de vitesse entre les deux roues dû à la dérive (en %).
+	 *  3 % à 50 % de vitesse donne un cercle d'environ 85 cm de rayon : la
+	 *  trajectoire reste presque droite (avec 10 %, le rayon tombait à 26 cm et
+	 *  le robot faisait demi-tour en une dizaine de secondes). */
+	private static final double MAX_DRIFT = 3;
 	/** C0 : variation maximale de la dérive à chaque pas (en %) */
-	private static final double DRIFT_STEP = 1;
+	private static final double DRIFT_STEP = 0.3;
 	/** C3 : seuil IR au-dessus duquel on considère qu'il y a un obstacle (repos ≈ 67) */
 	private static final double IR_THRESHOLD = 100;
 	/** C3 : vitesse de rotation sur place pendant l'évitement */
 	private static final double ROTATION_SPEED = 30;
+	/** C3 : écart minimal entre les capteurs avant droits (ps0 + ps1) et gauches
+	 *  (ps6 + ps7) pour considérer que l'obstacle est nettement d'un côté */
+	private static final double SIDE_MARGIN = 50;
 	/** C2 : vitesse de base quand la cible est à la limite de portée de la caméra */
 	private static final double ATTRACTION_MAX_SPEED = 60;
 	/** C2 : vitesse de base quand la cible est juste devant le robot */
@@ -41,11 +47,33 @@ public class AutonomyTwo extends Robot {
 	private static final double STOP_DISTANCE = 0.1;
 	/** Portée de la reconnaissance de la caméra (maxRange du PROTO), en mètres */
 	private static final double CAMERA_RANGE = 0.5;
+	/** C1 : valeur du capteur latéral au-dessus de laquelle un mur est détecté sur le côté */
+	private static final double WALL_DETECTION_THRESHOLD = 80;
+	/** C1 : consigne, valeur que l'on veut lire sur le capteur latéral (distance à garder) */
+	private static final double WALL_SETPOINT = 150;
+	/** C1 : vitesse d'avance le long du mur */
+	private static final double WALL_SPEED = 40;
+	/** C1 : gain proportionnel (écart IR -> écart de vitesse entre les roues) */
+	private static final double WALL_GAIN = 0.1;
+	/** C1 : correction maximale appliquée à chaque roue (en %) */
+	private static final double MAX_WALL_CORRECTION = 30;
+	/** C1 : poids du capteur diagonal dans l'écart. La diagonale ne varie que de
+	 *  67 (repos) à 100 (seuil de C3) : il faut l'amplifier pour qu'elle compte. */
+	private static final double DIAGONAL_WEIGHT = 3;
+	/** Valeur d'un capteur IR qui ne voit rien (mesurée entre 65 et 70) */
+	private static final double IR_REST_VALUE = 67;
+	/** C1 : T_SWITCH, durée (en secondes) sans voir la cible avant de changer de côté suivi */
+	private static final double SIDE_SWITCH_TIME = 30;
 
 	// ===== État interne (volontairement minimal : l'agent est réactif) =====
 	private final Random random = new Random();
 	/** C0 : dérive courante, positive = le robot tourne à gauche */
 	private double drift = 0;
+	/** C1 : côté du mur suivi (true = mur à droite, capteur ps2 ; false = à gauche, ps5).
+	 *  Tiré au hasard au départ pour que deux essais ne suivent pas forcément le même chemin. */
+	private boolean followRightWall = random.nextBoolean();
+	/** C1 : nombre de pas écoulés depuis la dernière fois que la cible a été vue */
+	private int stepsWithoutTarget = 0;
 
 
 	public AutonomyTwo() {
@@ -99,24 +127,38 @@ public class AutonomyTwo extends Robot {
 		
 		// main control loop: perform simulation steps of timeStep milliseconds
 		// and leave the loop when the simulation is over
+		int debugStep = 0;  // DEBUG : compteur de pas pour l'affichage, à retirer
 		while (step(timeStep) != -1) {
 			// 1. Perception : on relit les capteurs à chaque pas, sans rien mémoriser
 			double[] ps = readDistanceSensorValues();
 			// null si la caméra ne reconnaît pas la cible à ce pas
 			CameraRecognitionObject target = targetDetected(cameraDetection());
 
+			// Minuteur T_SWITCH de C1, mis à jour à chaque pas quelle que soit la couche
+			// active (sinon il ne compterait pas pendant l'évitement, par exemple)
+			updateFollowedSide(target);
+
 			// 2. Subsomption : les couches sont essayées de la plus prioritaire à la
 			// moins prioritaire. Chaque méthode renvoie true si sa condition est vraie,
 			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
 			// Le || s'arrête au premier true : les couches du dessous ne sont pas
 			// consultées, c'est exactement la suppression (S) du schéma.
-			// Les couches C1 et C4 seront ajoutées ici à leur place.
+			// La couche C4 sera ajoutée ici à sa place.
 			// C5 est au-dessus de C3 : en arrivant, les IR voient aussi la cible
 			// et C3 ferait tourner le robot au lieu de l'arrêter.
 			boolean handled = stopLayer(target)
 					|| avoidanceLayer(ps)
 					|| attractionLayer(target)
+					|| wallFollowingLayer(ps)
 					|| explorationLayer();
+
+			// DEBUG : affichage temporaire pour régler les seuils (tous les 4 pas, soit
+			// environ 4 lignes par seconde). Avant : ps0, ps7 ; diagonales : ps1, ps6 ;
+			// côtés : ps2 (droite), ps5 (gauche). À retirer une fois les seuils réglés.
+			if (debugStep++ % 4 == 0) {
+				System.out.printf("mur=%s | avant ps7=%.0f ps0=%.0f | diag ps6=%.0f ps1=%.0f | cotes ps5=%.0f ps2=%.0f%n",
+						followRightWall ? "D" : "G", ps[7], ps[0], ps[6], ps[1], ps[5], ps[2]);
+			}
 		}
 	}
 
@@ -142,8 +184,13 @@ public class AutonomyTwo extends Robot {
 
 	/**
 	 * C3 Évitement : active si un capteur avant (ps0, ps1 à droite, ps6, ps7 à
-	 * gauche) dépasse IR_THRESHOLD. Le robot tourne alors sur place, du côté
-	 * opposé à l'obstacle, jusqu'à ce que l'avant soit dégagé.
+	 * gauche) dépasse IR_THRESHOLD. Le robot tourne alors sur place jusqu'à ce que
+	 * l'avant soit dégagé :
+	 * - s'il longe le mur suivi (angle rentrant), il tourne à l'opposé de ce mur ;
+	 * - sinon, si l'obstacle est nettement d'un côté, il tourne à l'opposé ;
+	 * - si l'obstacle est en face (les deux côtés mesurent à peu près la même
+	 *   chose), le côté suivi départage : mur suivi à droite -> on tourne à gauche,
+	 *   pour que le mur finisse du côté suivi et que C1 prenne le relais.
 	 * @param ps valeurs des 8 capteurs IR
 	 * @return true si un obstacle est devant (la couche a commandé les moteurs)
 	 */
@@ -154,13 +201,34 @@ public class AutonomyTwo extends Robot {
 			return false;  // rien devant : on laisse la main aux couches du dessous
 		}
 
-		// On compare l'intensité des deux côtés pour savoir où est l'obstacle
 		double rightFront = ps[0] + ps[1];
 		double leftFront = ps[6] + ps[7];
-		if (rightFront > leftFront) {
-			move(-ROTATION_SPEED, ROTATION_SPEED);   // obstacle à droite : rotation sur place vers la gauche
+		double followedSideValue = followRightWall ? ps[2] : ps[5];
+		boolean turnLeft;
+		if (followedSideValue > WALL_DETECTION_THRESHOLD) {
+			// Le robot longe le mur suivi et l'avant est bloqué : angle rentrant.
+			// On tourne toujours à l'opposé du mur suivi (règle de la main droite
+			// ou gauche). Comparer les capteurs avant ne suffit pas : si le robot
+			// arrive légèrement tourné vers l'extérieur, le mur de face paraît plus
+			// proche à l'opposé et le robot tournait vers le coin, où il se coinçait.
+			turnLeft = followRightWall;
+		} else if (rightFront - leftFront > SIDE_MARGIN) {
+			turnLeft = true;              // obstacle nettement à droite : on s'en écarte
+		} else if (leftFront - rightFront > SIDE_MARGIN) {
+			turnLeft = false;             // obstacle nettement à gauche : on s'en écarte
 		} else {
-			move(ROTATION_SPEED, -ROTATION_SPEED);   // obstacle à gauche : rotation sur place vers la droite
+			// Obstacle en face : sans départage, le sens pouvait changer d'un pas à
+			// l'autre. Le sens reste ensuite stable : en tournant à gauche, l'obstacle
+			// passe à droite, donc la règle du dessus confirme le même sens.
+			turnLeft = followRightWall;
+		}
+		// Après une bascule du côté suivi, l'ancien mur est du côté non suivi : le
+		// robot s'en écarte au lieu de tourner vers lui (ce qui faisait un demi-tour).
+
+		if (turnLeft) {
+			move(-ROTATION_SPEED, ROTATION_SPEED);   // rotation sur place vers la gauche
+		} else {
+			move(ROTATION_SPEED, -ROTATION_SPEED);   // rotation sur place vers la droite
 		}
 		return true;
 	}
@@ -193,6 +261,62 @@ public class AutonomyTwo extends Robot {
 		double right = speed * (1 + TURN_GAIN * y);
 		move(clampSpeed(left), clampSpeed(right));
 		return true;
+	}
+
+	/**
+	 * C1 Suivi de mur : active si un mur est détecté sur le côté suivi (ps2 à
+	 * droite, ps5 à gauche). Le robot avance en gardant une distance à peu près
+	 * constante au mur : régulateur proportionnel sur l'écart entre la valeur du
+	 * capteur latéral et la consigne WALL_SETPOINT.
+	 * Le capteur diagonal du même côté (ps1 à droite, ps6 à gauche) s'ajoute à
+	 * l'écart : il augmente dès que le robot pointe vers le mur, ce qui permet de
+	 * corriger l'angle avant que l'avant ne soit bloqué et que C3 reprenne la main.
+	 * Les angles rentrants (mur devant) sont gérés par C3, qui est au-dessus.
+	 * @param ps valeurs des 8 capteurs IR
+	 * @return true si un mur est vu du côté suivi (la couche a commandé les moteurs)
+	 */
+	private boolean wallFollowingLayer(double[] ps) {
+		double sideValue = followRightWall ? ps[2] : ps[5];
+		double diagonalValue = followRightWall ? ps[1] : ps[6];
+		if (sideValue < WALL_DETECTION_THRESHOLD) {
+			return false;  // pas de mur du côté suivi : on laisse la main à l'exploration
+		}
+
+		// error > 0 : trop près du mur (la valeur IR augmente quand on s'approche)
+		// ou orienté vers lui (la diagonale dépasse sa valeur de repos).
+		// Robot parallèle au mur : la diagonale reste au repos et ne change rien.
+		double error = (sideValue - WALL_SETPOINT)
+				+ DIAGONAL_WEIGHT * (diagonalValue - IR_REST_VALUE);
+		double correction = Math.max(-MAX_WALL_CORRECTION,
+				Math.min(MAX_WALL_CORRECTION, WALL_GAIN * error));
+
+		if (followRightWall) {
+			// mur à droite : trop près -> roue droite plus rapide -> on tourne à gauche (on s'écarte)
+			move(WALL_SPEED - correction, WALL_SPEED + correction);
+		} else {
+			// mur à gauche : symétrique, trop près -> on tourne à droite
+			move(WALL_SPEED + correction, WALL_SPEED - correction);
+		}
+		return true;
+	}
+
+	/**
+	 * Minuteur de C1 : change le côté suivi après SIDE_SWITCH_TIME secondes sans
+	 * voir la cible. Sans cela, le robot ferait toujours le tour du même mur et ne
+	 * passerait jamais près d'un bloc de murs isolé du mur extérieur.
+	 * @param target la cible reconnue par la caméra, ou null
+	 */
+	private void updateFollowedSide(CameraRecognitionObject target) {
+		if (target != null) {
+			stepsWithoutTarget = 0;  // cible vue : on remet le minuteur à zéro
+			return;
+		}
+		stepsWithoutTarget++;
+		// conversion secondes -> pas : un pas dure timeStep millisecondes
+		if (stepsWithoutTarget * timeStep >= SIDE_SWITCH_TIME * 1000) {
+			followRightWall = !followRightWall;
+			stepsWithoutTarget = 0;
+		}
 	}
 
 	/**
