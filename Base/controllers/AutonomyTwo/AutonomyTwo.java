@@ -1,12 +1,13 @@
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import com.cyberbotics.webots.controller.Camera;
 import com.cyberbotics.webots.controller.CameraRecognitionObject;
 import com.cyberbotics.webots.controller.DistanceSensor;
 import com.cyberbotics.webots.controller.LED;
 import com.cyberbotics.webots.controller.Motor;
-import com.cyberbotics.webots.controller.PositionSensor;
 import com.cyberbotics.webots.controller.Robot;
 
 public class AutonomyTwo extends Robot {
@@ -14,18 +15,69 @@ public class AutonomyTwo extends Robot {
 	private DistanceSensor[] distanceSensor;	
 	private Motor leftMotor;
 	private Motor rightMotor;
-	private PositionSensor leftMotorSensor;
-	private PositionSensor rightMotorSensor;
-	private double encoder_unit=159.23;
-	private Odometry odometry;	
 	private Camera camera;
 	private LED[] leds;
-	
-	
+
+	// ===== Constantes de réglage (vitesses en % de la vitesse max, cf. move()) =====
+	/** C0 : vitesse d'avance pendant l'exploration */
+	private static final double EXPLORATION_SPEED = 50;
+	/** C0 : écart maximal de vitesse entre les deux roues dû à la dérive (en %).
+	 *  3 % à 50 % de vitesse donne un cercle d'environ 85 cm de rayon : la
+	 *  trajectoire reste presque droite (avec 10 %, le rayon tombait à 26 cm et
+	 *  le robot faisait demi-tour en une dizaine de secondes). */
+	private static final double MAX_DRIFT = 3;
+	/** C0 : variation maximale de la dérive à chaque pas (en %) */
+	private static final double DRIFT_STEP = 0.3;
+	/** C3 : seuil IR au-dessus duquel on considère qu'il y a un obstacle (repos ≈ 67) */
+	private static final double IR_THRESHOLD = 100;
+	/** C3 : vitesse de rotation sur place pendant l'évitement */
+	private static final double ROTATION_SPEED = 30;
+	/** C3 : écart minimal entre les capteurs avant droits (ps0 + ps1) et gauches
+	 *  (ps6 + ps7) pour considérer que l'obstacle est nettement d'un côté */
+	private static final double SIDE_MARGIN = 50;
+	/** C2 : vitesse de base quand la cible est à la limite de portée de la caméra */
+	private static final double ATTRACTION_MAX_SPEED = 60;
+	/** C2 : vitesse de base quand la cible est juste devant le robot */
+	private static final double ATTRACTION_MIN_SPEED = 20;
+	/** C2 : gain de rotation k (y est en mètres, |y| reste sous 0,25 m environ) */
+	private static final double TURN_GAIN = 5;
+	/** C5 : profondeur x (en mètres) sous laquelle la cible est considérée atteinte.
+	 *  x est mesuré jusqu'au centre de la cible (cube de 10 cm), donc la face
+	 *  avant de la cible est à environ x - 0,05 m de la caméra. */
+	private static final double STOP_DISTANCE = 0.1;
+	/** Portée de la reconnaissance de la caméra (maxRange du PROTO), en mètres */
+	private static final double CAMERA_RANGE = 0.5;
+	/** C1 : valeur du capteur latéral au-dessus de laquelle un mur est détecté sur le côté */
+	private static final double WALL_DETECTION_THRESHOLD = 80;
+	/** C1 : consigne, valeur que l'on veut lire sur le capteur latéral (distance à garder) */
+	private static final double WALL_SETPOINT = 150;
+	/** C1 : vitesse d'avance le long du mur */
+	private static final double WALL_SPEED = 40;
+	/** C1 : gain proportionnel (écart IR -> écart de vitesse entre les roues) */
+	private static final double WALL_GAIN = 0.1;
+	/** C1 : correction maximale appliquée à chaque roue (en %) */
+	private static final double MAX_WALL_CORRECTION = 30;
+	/** C1 : poids du capteur diagonal dans l'écart. La diagonale ne varie que de
+	 *  67 (repos) à 100 (seuil de C3) : il faut l'amplifier pour qu'elle compte. */
+	private static final double DIAGONAL_WEIGHT = 3;
+	/** Valeur d'un capteur IR qui ne voit rien (mesurée entre 65 et 70) */
+	private static final double IR_REST_VALUE = 67;
+	/** C1 : T_SWITCH, durée (en secondes) sans voir la cible avant de changer de côté suivi */
+	private static final double SIDE_SWITCH_TIME = 30;
+
+	// ===== État interne (volontairement minimal : l'agent est réactif) =====
+	private final Random random = new Random();
+	/** C0 : dérive courante, positive = le robot tourne à gauche */
+	private double drift = 0;
+	/** C1 : côté du mur suivi (true = mur à droite, capteur ps2 ; false = à gauche, ps5).
+	 *  Tiré au hasard au départ pour que deux essais ne suivent pas forcément le même chemin. */
+	private boolean followRightWall = random.nextBoolean();
+	/** C1 : nombre de pas écoulés depuis la dernière fois que la cible a été vue */
+	private int stepsWithoutTarget = 0;
+
+
 	public AutonomyTwo() {
 		timeStep = 64;  // set the control time step
-		
-		odometry = new Odometry(); // to compute a relative position (if needed)
 
 		// Sensors initialization 
 		// IR distance sensors
@@ -53,12 +105,6 @@ public class AutonomyTwo extends Robot {
 		rightMotor.setPosition(Double.POSITIVE_INFINITY);
 		leftMotor.setVelocity(0.0);
 		rightMotor.setVelocity(0.0);
-		
-		// Motor sensors : to compute relative position
-		leftMotorSensor = this.getPositionSensor("left wheel sensor");
-		rightMotorSensor = this.getPositionSensor("right wheel sensor");
-		leftMotorSensor.enable(timeStep);
-		rightMotorSensor.enable(timeStep);
 
 		// LEDS
 		leds = new LED[10];
@@ -77,122 +123,227 @@ public class AutonomyTwo extends Robot {
 	/**
 	 * The main method of the robot behaviour
 	 */	
-	public void run() {
-		// if necessary - allow the computation of the relative position of the robot
-		initLocalisation(); 
+	public void run() {	
 		
 		// main control loop: perform simulation steps of timeStep milliseconds
 		// and leave the loop when the simulation is over
+		int debugStep = 0;  // DEBUG : compteur de pas pour l'affichage, à retirer
 		while (step(timeStep) != -1) {
-			
+			// 1. Perception : on relit les capteurs à chaque pas, sans rien mémoriser
+			double[] ps = readDistanceSensorValues();
+			// null si la caméra ne reconnaît pas la cible à ce pas
+			CameraRecognitionObject target = targetDetected(cameraDetection());
+
+			// Minuteur T_SWITCH de C1, mis à jour à chaque pas quelle que soit la couche
+			// active (sinon il ne compterait pas pendant l'évitement, par exemple)
+			updateFollowedSide(target);
+
+			// 2. Subsomption : les couches sont essayées de la plus prioritaire à la
+			// moins prioritaire. Chaque méthode renvoie true si sa condition est vraie,
+			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
+			// Le || s'arrête au premier true : les couches du dessous ne sont pas
+			// consultées, c'est exactement la suppression (S) du schéma.
+			// La couche C4 sera ajoutée ici à sa place.
+			// C5 est au-dessus de C3 : en arrivant, les IR voient aussi la cible
+			// et C3 ferait tourner le robot au lieu de l'arrêter.
+			boolean handled = stopLayer(target)
+					|| avoidanceLayer(ps)
+					|| attractionLayer(target)
+					|| wallFollowingLayer(ps)
+					|| explorationLayer();
+
+			// DEBUG : affichage temporaire pour régler les seuils (tous les 4 pas, soit
+			// environ 4 lignes par seconde). Avant : ps0, ps7 ; diagonales : ps1, ps6 ;
+			// côtés : ps2 (droite), ps5 (gauche). À retirer une fois les seuils réglés.
+			if (debugStep++ % 4 == 0) {
+				System.out.printf("mur=%s | avant ps7=%.0f ps0=%.0f | diag ps6=%.0f ps1=%.0f | cotes ps5=%.0f ps2=%.0f%n",
+						followRightWall ? "D" : "G", ps[7], ps[0], ps[6], ps[1], ps[5], ps[2]);
+			}
 		}
 	}
-	
 
 	/**
-	 * Initialisation of the computation of the relative position of the robot
+	 * C5 Arrêt : active si la caméra voit la cible à moins de STOP_DISTANCE.
+	 * Le robot s'arrête et allume ses LEDs pour signaler qu'il a atteint la cible.
+	 * Pas de mémoire : une fois arrêté, la cible reste visible et proche, donc
+	 * la condition reste vraie aux pas suivants et le robot ne repart pas.
+	 * @param target la cible reconnue par la caméra, ou null
+	 * @return true si la cible est atteinte (la couche a commandé les moteurs)
 	 */
-	private void initLocalisation() {		
-		step(timeStep);
-		odometry.track_start_pos(encoder_unit * leftMotorSensor.getValue(), encoder_unit * rightMotorSensor.getValue());
-		odometry.setX(0);
-		odometry.setY(0);
-		odometry.setTheta(Math.PI/2);		
+	private boolean stopLayer(CameraRecognitionObject target) {
+		if (target == null || target.getPosition()[0] > STOP_DISTANCE) {
+			return false;  // cible non vue ou encore loin : on laisse la main aux couches du dessous
+		}
+
+		move(0, 0);
+		for (int i = 0; i < leds.length; i++) {
+			setLED(i, true);
+		}
+		return true;
 	}
-	
-	
+
 	/**
-	 * To call to compute in real time its own relative position
-	 * @param print : true if the relative position must be printed in the console 
+	 * C3 Évitement : active si un capteur avant (ps0, ps1 à droite, ps6, ps7 à
+	 * gauche) dépasse IR_THRESHOLD. Le robot tourne alors sur place jusqu'à ce que
+	 * l'avant soit dégagé :
+	 * - s'il longe le mur suivi (angle rentrant), il tourne à l'opposé de ce mur ;
+	 * - sinon, si l'obstacle est nettement d'un côté, il tourne à l'opposé ;
+	 * - si l'obstacle est en face (les deux côtés mesurent à peu près la même
+	 *   chose), le côté suivi départage : mur suivi à droite -> on tourne à gauche,
+	 *   pour que le mur finisse du côté suivi et que C1 prenne le relais.
+	 * @param ps valeurs des 8 capteurs IR
+	 * @return true si un obstacle est devant (la couche a commandé les moteurs)
 	 */
-	protected void localise(boolean print) {
-		odometry.track_step_pos(encoder_unit * leftMotorSensor.getValue(), encoder_unit * rightMotorSensor.getValue());
-		if(print) {
-			Double[] pos=getPosition();
-			System.out.println("Position : "+pos[0]+","+pos[1]);
+	private boolean avoidanceLayer(double[] ps) {
+		boolean obstacleAhead = ps[0] > IR_THRESHOLD || ps[1] > IR_THRESHOLD
+				|| ps[6] > IR_THRESHOLD || ps[7] > IR_THRESHOLD;
+		if (!obstacleAhead) {
+			return false;  // rien devant : on laisse la main aux couches du dessous
 		}
+
+		double rightFront = ps[0] + ps[1];
+		double leftFront = ps[6] + ps[7];
+		double followedSideValue = followRightWall ? ps[2] : ps[5];
+		boolean turnLeft;
+		if (followedSideValue > WALL_DETECTION_THRESHOLD) {
+			// Le robot longe le mur suivi et l'avant est bloqué : angle rentrant.
+			// On tourne toujours à l'opposé du mur suivi (règle de la main droite
+			// ou gauche). Comparer les capteurs avant ne suffit pas : si le robot
+			// arrive légèrement tourné vers l'extérieur, le mur de face paraît plus
+			// proche à l'opposé et le robot tournait vers le coin, où il se coinçait.
+			turnLeft = followRightWall;
+		} else if (rightFront - leftFront > SIDE_MARGIN) {
+			turnLeft = true;              // obstacle nettement à droite : on s'en écarte
+		} else if (leftFront - rightFront > SIDE_MARGIN) {
+			turnLeft = false;             // obstacle nettement à gauche : on s'en écarte
+		} else {
+			// Obstacle en face : sans départage, le sens pouvait changer d'un pas à
+			// l'autre. Le sens reste ensuite stable : en tournant à gauche, l'obstacle
+			// passe à droite, donc la règle du dessus confirme le même sens.
+			turnLeft = followRightWall;
+		}
+		// Après une bascule du côté suivi, l'ancien mur est du côté non suivi : le
+		// robot s'en écarte au lieu de tourner vers lui (ce qui faisait un demi-tour).
+
+		if (turnLeft) {
+			move(-ROTATION_SPEED, ROTATION_SPEED);   // rotation sur place vers la gauche
+		} else {
+			move(ROTATION_SPEED, -ROTATION_SPEED);   // rotation sur place vers la droite
+		}
+		return true;
 	}
 
-	
 	/**
-	 * Get the computed relative position of the robot (x;y)
-	 * The starting point is always (0;0)
-	 * @return
+	 * C2 Attraction : active si la caméra reconnaît la cible. Le robot avance
+	 * en tournant vers elle, d'autant plus fort qu'elle est décalée sur le côté,
+	 * et ralentit à mesure qu'il s'en approche.
+	 * @param target la cible reconnue par la caméra, ou null
+	 * @return true si la cible est vue (la couche a commandé les moteurs)
 	 */
-	protected Double[] getPosition() {
-		return new Double[] {odometry.getX(),odometry.getY()};
+	private boolean attractionLayer(CameraRecognitionObject target) {
+		if (target == null) {
+			return false;  // cible non vue : on laisse la main aux couches du dessous
+		}
+
+		// Position de la cible dans le repère de la caméra :
+		// x = profondeur (devant le robot), y = décalage latéral (> 0 à gauche)
+		double[] position = target.getPosition();
+		double x = position[0];
+		double y = position[1];
+
+		// V diminue avec x : rapide quand la cible est loin, lent quand elle est proche
+		double depthRatio = Math.min(x / CAMERA_RANGE, 1);
+		double speed = ATTRACTION_MIN_SPEED + (ATTRACTION_MAX_SPEED - ATTRACTION_MIN_SPEED) * depthRatio;
+
+		// vG = V(1 - k.y), vD = V(1 + k.y) : cible à gauche (y > 0), la roue droite
+		// va plus vite et le robot tourne à gauche
+		double left = speed * (1 - TURN_GAIN * y);
+		double right = speed * (1 + TURN_GAIN * y);
+		move(clampSpeed(left), clampSpeed(right));
+		return true;
 	}
-	
+
 	/**
-	 * Move towards a position (xObj;yObj) within the relative coordinate system of the robot
-	 * @param xObj
-	 * @param yObj
-	 * @param left power of the left motor
-	 * @param right power of the right motor
+	 * C1 Suivi de mur : active si un mur est détecté sur le côté suivi (ps2 à
+	 * droite, ps5 à gauche). Le robot avance en gardant une distance à peu près
+	 * constante au mur : régulateur proportionnel sur l'écart entre la valeur du
+	 * capteur latéral et la consigne WALL_SETPOINT.
+	 * Le capteur diagonal du même côté (ps1 à droite, ps6 à gauche) s'ajoute à
+	 * l'écart : il augmente dès que le robot pointe vers le mur, ce qui permet de
+	 * corriger l'angle avant que l'avant ne soit bloqué et que C3 reprenne la main.
+	 * Les angles rentrants (mur devant) sont gérés par C3, qui est au-dessus.
+	 * @param ps valeurs des 8 capteurs IR
+	 * @return true si un mur est vu du côté suivi (la couche a commandé les moteurs)
 	 */
-	@SuppressWarnings("unused")
-	private void moveTowards(Double xObj, Double yObj, double left, double right) {
-		double theta_goal=0;
-		double eps=0.05;
-		boolean error=false;
-		if(Math.abs(odometry.getX() - xObj) < eps) {
-			if(Math.abs(odometry.getY() - yObj) < eps) {
-				error=true;
-				System.err.println("Erreur de localisation : ("+odometry.getX()+","+odometry.getY()+") --> ("+xObj+","+yObj+")");
-			}
-			else if(odometry.getY()>yObj) {
-				theta_goal=3*Math.PI/2;
-			}
-			else {
-				theta_goal=Math.PI/2;
-			}
-
-		}
-		else if(odometry.getX() > xObj) {
-			if(Math.abs(odometry.getY() - yObj) < eps) {
-				theta_goal=Math.PI;
-			}
-			else if(odometry.getY()>yObj) {
-				theta_goal=(5*Math.PI/4);
-			}
-			else {
-				theta_goal=3*Math.PI/4;
-			}
-		}
-		else {
-			if(Math.abs(odometry.getY() - yObj) < eps) {
-				theta_goal=0;
-			}
-			else if(odometry.getY()>yObj) {
-				theta_goal=(7*Math.PI/4);
-			}
-			else {
-				theta_goal=Math.PI/4;
-			}
+	private boolean wallFollowingLayer(double[] ps) {
+		double sideValue = followRightWall ? ps[2] : ps[5];
+		double diagonalValue = followRightWall ? ps[1] : ps[6];
+		if (sideValue < WALL_DETECTION_THRESHOLD) {
+			return false;  // pas de mur du côté suivi : on laisse la main à l'exploration
 		}
 
-		if(!error) {
-			double mon_theta=odometry.getTheta();
+		// error > 0 : trop près du mur (la valeur IR augmente quand on s'approche)
+		// ou orienté vers lui (la diagonale dépasse sa valeur de repos).
+		// Robot parallèle au mur : la diagonale reste au repos et ne change rien.
+		double error = (sideValue - WALL_SETPOINT)
+				+ DIAGONAL_WEIGHT * (diagonalValue - IR_REST_VALUE);
+		double correction = Math.max(-MAX_WALL_CORRECTION,
+				Math.min(MAX_WALL_CORRECTION, WALL_GAIN * error));
 
-			if(mon_theta > 3 * Math.PI / 2 && theta_goal < Math.PI / 2)
-				theta_goal += 2 * Math.PI;
-			else if(mon_theta < Math.PI / 2 && theta_goal > 3 * Math.PI / 2)
-				mon_theta += 2 * Math.PI;
+		if (followRightWall) {
+			// mur à droite : trop près -> roue droite plus rapide -> on tourne à gauche (on s'écarte)
+			move(WALL_SPEED - correction, WALL_SPEED + correction);
+		} else {
+			// mur à gauche : symétrique, trop près -> on tourne à droite
+			move(WALL_SPEED + correction, WALL_SPEED - correction);
+		}
+		return true;
+	}
 
-			if(Math.abs(mon_theta - theta_goal) > eps) {
-				if(mon_theta - theta_goal > theta_goal - mon_theta) {				
-					move(left,right/2);
-				}
-				else {								
-					move(left/2,right);
-				}
-			}
-			else {
-				move(left,right);
-			}
+	/**
+	 * Minuteur de C1 : change le côté suivi après SIDE_SWITCH_TIME secondes sans
+	 * voir la cible. Sans cela, le robot ferait toujours le tour du même mur et ne
+	 * passerait jamais près d'un bloc de murs isolé du mur extérieur.
+	 * @param target la cible reconnue par la caméra, ou null
+	 */
+	private void updateFollowedSide(CameraRecognitionObject target) {
+		if (target != null) {
+			stepsWithoutTarget = 0;  // cible vue : on remet le minuteur à zéro
+			return;
+		}
+		stepsWithoutTarget++;
+		// conversion secondes -> pas : un pas dure timeStep millisecondes
+		if (stepsWithoutTarget * timeStep >= SIDE_SWITCH_TIME * 1000) {
+			followRightWall = !followRightWall;
+			stepsWithoutTarget = 0;
 		}
 	}
 
+	/**
+	 * Borne une vitesse à l'intervalle accepté par move()
+	 * @param speed vitesse en %
+	 * @return la vitesse ramenée dans [-100, 100]
+	 */
+	private double clampSpeed(double speed) {
+		return Math.max(-100, Math.min(100, speed));
+	}
+
+	/**
+	 * C0 Exploration : toujours active (couche la plus basse, elle commande
+	 * quand aucune autre couche ne le fait). Le robot avance avec une légère
+	 * dérive aléatoire pour ne pas repasser toujours par le même chemin.
+	 * @return toujours true
+	 */
+	private boolean explorationLayer() {
+		// Marche aléatoire : la dérive change un peu à chaque pas au lieu d'être
+		// retirée au hasard à chaque fois, sinon le robot tremblerait sur place.
+		drift += (random.nextDouble() * 2 - 1) * DRIFT_STEP;
+		drift = Math.max(-MAX_DRIFT, Math.min(MAX_DRIFT, drift));
+
+		// drift > 0 : la roue droite va plus vite, le robot tourne à gauche
+		move(EXPLORATION_SPEED - drift / 2, EXPLORATION_SPEED + drift / 2);
+		return true;
+	}
 	
 	/**
 	 * 
@@ -210,7 +361,7 @@ public class AutonomyTwo extends Robot {
 	}
 
 	/**
-	 * Set powers to left and right motors
+	 *  Set powers to left and right motors
 	 * @param left : a value between [-100;100]%
 	 * @param right : a value between [-100;100]%
 	 */
@@ -275,105 +426,11 @@ public class AutonomyTwo extends Robot {
 		}
 		return robots;		
 	}
-
+	
 
 	public static void main(String[] args) {
 		AutonomyTwo controller = new AutonomyTwo();
 		controller.run();
-	}
-	
-	/**
-	 * Do NOT modify
-	 * Private class providing tools to compute a relative position for the robot
-	 */
-	private class Odometry{
-		private double wheel_distance;
-		private double wheel_conversion_left;
-		private double wheel_conversion_right;
-		private double pos_left_prev;
-		private double pos_right_prev;
-		private double x;
-		private double y;
-		private double theta;
-
-		private double increments_per_tour = 1000.0;   // from e-puck.org
-		private double axis_wheel_ratio = 1.4134;      // from e-puck.org
-		private double wheel_diameter_left = 0.0416;   // from e-puck.org
-		private double wheel_diameter_right = 0.0416;  // from e-puck.org
-		private double scaling_factor = 0.976;         // default is 1
-
-		public Odometry() {
-			// TODO Auto-generated constructor stub
-		}
-
-		public int track_start_pos(double pos_left, double pos_right) {
-			x=0;
-			y=0;
-			theta =0;
-
-			pos_left_prev=pos_left;
-			pos_right_prev=pos_right;
-
-			wheel_distance = axis_wheel_ratio * scaling_factor * (wheel_diameter_left + wheel_diameter_right) / 2;
-			wheel_conversion_left = wheel_diameter_left * scaling_factor * Math.PI / increments_per_tour;
-			wheel_conversion_right = wheel_diameter_right * scaling_factor * Math.PI / increments_per_tour;
-
-			return 1;
-		}
-
-		public void track_step_pos(double pos_left, double pos_right) {
-			double delta_pos_left, delta_pos_right;
-			double delta_left, delta_right, delta_theta, theta2;
-			double delta_x, delta_y;
-
-			delta_pos_left = pos_left - pos_left_prev;
-			delta_pos_right = pos_right - pos_right_prev;
-			delta_left = delta_pos_left * wheel_conversion_left;
-			delta_right = delta_pos_right * wheel_conversion_right;
-			delta_theta = (delta_right - delta_left) / wheel_distance;
-			theta2 = theta + delta_theta * 0.5;
-			delta_x = (delta_left + delta_right) * 0.5 * Math.cos(theta2);
-			delta_y = (delta_left + delta_right) * 0.5 * Math.sin(theta2);
-
-			x += delta_x;
-			y += delta_y;
-			theta += delta_theta;
-
-			if(theta < 0)
-				theta +=2 * Math.PI;
-			if(theta > 2 * Math.PI)
-				theta -=2 * Math.PI;
-
-			pos_left_prev = pos_left;
-			pos_right_prev = pos_right;
-		}
-
-		public double getX() {
-			return x;
-		}
-
-		public void setX(double x) {
-			this.x = x;
-		}
-
-		public double getY() {
-			return y;
-		}
-
-		public void setY(double y) {
-			this.y = y;
-		}
-
-		public double getTheta() {
-			return theta;
-		}
-
-		public void setTheta(double theta) {
-			this.theta = theta;
-		}
-
-
-
 	}
 	
 }

@@ -1,4 +1,4 @@
-#VRML_SIM R2022b utf8
+#VRML_SIM R2025a utf8
 
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2023a/projects/objects/floors/protos/RectangleArena.proto"
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2023a/projects/objects/apartment_structure/protos/Wall.proto"
@@ -10,8 +10,8 @@ WorldInfo {
   basicTimeStep 16
 }
 Viewpoint {
-  orientation -0.5685097140167874 0.6052000556861743 0.5572518260768666 2.0707655411075208
-  position 0.11615143686131477 0.19936980278095937 5.456309654852109
+  orientation -0.2724454646207643 0.2521105285879863 0.9285546565402933 1.7219251253620944
+  position 0.20491525408072164 -1.6284792479703587 1.2589510860197808
 }
 Background {
   skyColor [
@@ -121,7 +121,12 @@ Wall {
 DEF target Cible {
   translation 0.719489 -0.774092 0.06
   rotation 0 1 0 4.692820414042842e-06
+  controller "<none>"
 }
 DEF epuck0 E-puckCameraRecognition {
+  hidden position_0_0 1.5303503353242216e-08
+  hidden position_0_1 1.5303502662302734e-08
+  translation 0 1.7705296129452226e-11 -3.198097454486758e-05
+  rotation 0.9999999999999999 0 0 2.8053479787736122e-09
   controller "AutonomyTwo"
 }
