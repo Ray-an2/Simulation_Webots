@@ -13,7 +13,7 @@ WorldInfo {
 }
 Viewpoint {
   orientation -0.35687316653543466 -0.05014550501001983 0.9328059666052002 3.402258369672822
-  position 0.9164779133054408 -0.16769958116088104 0.2738288040603989
+  position 4.0128863273712465 0.7200349915611636 3.1611329832330948
 }
 Background {
   skyColor [
@@ -66,7 +66,7 @@ DEF WALL_2 Solid {
     Transform {
       children [
         Door {
-          hidden translation_5 0.0010000013526198226 4.242955431443818e-10 0
+          hidden translation_5 0.001000001623143787 5.091546073643372e-10 0
           translation 0 2 0
           rotation 0 1 0 0
           position -5.695241107552461e-10
