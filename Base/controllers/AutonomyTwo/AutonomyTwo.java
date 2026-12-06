@@ -62,8 +62,37 @@ public class AutonomyTwo extends Robot {
 	private static final double DIAGONAL_WEIGHT = 3;
 	/** Valeur d'un capteur IR qui ne voit rien (mesurée entre 65 et 70) */
 	private static final double IR_REST_VALUE = 67;
-	/** C1 : T_SWITCH, durée (en secondes) sans voir la cible avant de changer de côté suivi */
-	private static final double SIDE_SWITCH_TIME = 30;
+	/** C1 : T_SWITCH, durée (en secondes) sans voir la cible avant de changer de côté suivi.
+	 *  Elle doit laisser à la règle de la main droite (ou gauche) le temps de faire
+	 *  son travail : à WALL_SPEED (40 %, environ 5 cm/s), le seul tour de l'arène
+	 *  (2 m x 2 m, 8 m de mur) prend déjà environ 160 s. Avec 30 s, le robot ne
+	 *  longeait qu'1,5 m de mur avant de lâcher prise, et ne finissait jamais un tour. */
+	private static final double SIDE_SWITCH_TIME = 180;
+	/** C1 : vitesse de la roue côté mur pendant le contournement du bout d'un mur
+	 *  (l'autre roue est à WALL_SPEED). 15 / 40 donne un arc d'environ 6 cm de
+	 *  rayon : assez serré pour revenir le long de l'autre face d'un mur de 1 cm,
+	 *  assez large pour que le robot ne touche pas l'extrémité du mur. */
+	private static final double WRAP_INNER_SPEED = 15;
+	/** C1 : durée maximale (en secondes) du contournement. Avec cet arc, un
+	 *  demi-tour prend environ 5 s ; au-delà, il n'y a pas de mur à contourner
+	 *  (le robot était dans un espace ouvert) et C0 reprend la main. */
+	private static final double WRAP_TIME = 6;
+	/** C4 : durée (en secondes) pendant laquelle l'avant doit rester bloqué sans
+	 *  interruption pour déclencher le dégagement. Une rotation de C3 à 30 % fait
+	 *  environ 85° par seconde : 3 s correspondent à plus de 180°, ce qu'un angle
+	 *  ou un cul-de-sac normal ne demande jamais. */
+	private static final double BLOCKED_TIME = 3;
+	/** C4 : durée du recul (en secondes) */
+	private static final double BACKUP_TIME = 0.5;
+	/** C4 : vitesse du recul */
+	private static final double BACKUP_SPEED = 40;
+	/** C4 : durée de la rotation (en secondes). Elle est fixe : c'est la vitesse
+	 *  de rotation, tirée au hasard, qui rend l'angle aléatoire (angle = vitesse x durée). */
+	private static final double ESCAPE_ROTATION_TIME = 1.5;
+	/** C4 : bornes de la vitesse de rotation tirée au hasard. En 1,5 s, 20 % donne
+	 *  environ 85° et 50 % environ 210°. */
+	private static final double ESCAPE_MIN_ROTATION_SPEED = 20;
+	private static final double ESCAPE_MAX_ROTATION_SPEED = 50;
 
 	// ===== État interne (volontairement minimal : l'agent est réactif) =====
 	private final Random random = new Random();
@@ -74,6 +103,16 @@ public class AutonomyTwo extends Robot {
 	private boolean followRightWall = random.nextBoolean();
 	/** C1 : nombre de pas écoulés depuis la dernière fois que la cible a été vue */
 	private int stepsWithoutTarget = 0;
+	/** C1 : nombre de pas depuis que le mur suivi n'est plus vu. Au départ, on
+	 *  ne suit aucun mur : la valeur est déjà au maximum, pas de contournement. */
+	private int stepsSinceWall = Integer.MAX_VALUE;
+	/** C4 : compteur de blocage « à fuite » : +2 à chaque pas où l'avant est
+	 *  bloqué, -1 à chaque pas où il est libre (sans descendre sous 0). */
+	private int blockedCounter = 0;
+	/** C4 : nombre de pas restants dans la manœuvre de dégagement (0 = pas de manœuvre) */
+	private int maneuverSteps = 0;
+	/** C4 : vitesse de rotation tirée au début de la manœuvre (> 0 = vers la gauche) */
+	private double escapeRotationSpeed = 0;
 
 
 	public AutonomyTwo() {
@@ -143,10 +182,12 @@ public class AutonomyTwo extends Robot {
 			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
 			// Le || s'arrête au premier true : les couches du dessous ne sont pas
 			// consultées, c'est exactement la suppression (S) du schéma.
-			// La couche C4 sera ajoutée ici à sa place.
 			// C5 est au-dessus de C3 : en arrivant, les IR voient aussi la cible
 			// et C3 ferait tourner le robot au lieu de l'arrêter.
+			// C4 est au-dessus de C3 : c'est justement quand C3 n'arrive pas à
+			// dégager l'avant que C4 doit lui retirer la main.
 			boolean handled = stopLayer(target)
+					|| escapeLayer(ps)
 					|| avoidanceLayer(ps)
 					|| attractionLayer(target)
 					|| wallFollowingLayer(ps)
@@ -156,8 +197,11 @@ public class AutonomyTwo extends Robot {
 			// environ 4 lignes par seconde). Avant : ps0, ps7 ; diagonales : ps1, ps6 ;
 			// côtés : ps2 (droite), ps5 (gauche). À retirer une fois les seuils réglés.
 			if (debugStep++ % 4 == 0) {
-				System.out.printf("mur=%s | avant ps7=%.0f ps0=%.0f | diag ps6=%.0f ps1=%.0f | cotes ps5=%.0f ps2=%.0f%n",
-						followRightWall ? "D" : "G", ps[7], ps[0], ps[6], ps[1], ps[5], ps[2]);
+				System.out.printf("mur=%s contour=%s bloc=%d/%d manoeuvre=%d | avant ps7=%.0f ps0=%.0f | diag ps6=%.0f ps1=%.0f | cotes ps5=%.0f ps2=%.0f%n",
+						followRightWall ? "D" : "G",
+						stepsSinceWall < secondsToSteps(WRAP_TIME) ? String.valueOf(stepsSinceWall) : "-",
+						blockedCounter, 2 * secondsToSteps(BLOCKED_TIME), maneuverSteps,
+						ps[7], ps[0], ps[6], ps[1], ps[5], ps[2]);
 			}
 		}
 	}
@@ -183,6 +227,81 @@ public class AutonomyTwo extends Robot {
 	}
 
 	/**
+	 * C4 Dégagement : active quand le robot est coincé, c'est-à-dire quand le
+	 * compteur de blocage atteint son seuil, puis pendant toute la manœuvre
+	 * (durée fixe) : recul, puis rotation d'un angle aléatoire. Pendant ce temps
+	 * les couches du dessous ne sont pas consultées. À la fin, le côté suivi change.
+	 *
+	 * Le compteur est « à fuite » (+2 quand l'avant est bloqué, -1 quand il est
+	 * libre) pour détecter les deux cas du schéma sans mémoriser d'historique :
+	 * - avant bloqué en continu : le compteur monte de 2 par pas et atteint le
+	 *   seuil au bout de BLOCKED_TIME secondes ;
+	 * - oscillation (bloqué, libre, bloqué...) : avec un simple compteur remis à 0
+	 *   dès que l'avant se libère, elle ne serait jamais détectée. Ici, si le robot
+	 *   est bloqué plus d'un pas sur trois, le compteur monte quand même, plus
+	 *   lentement, et finit par déclencher le dégagement. Un angle normal (une
+	 *   rotation puis un long passage libre) le laisse redescendre à 0.
+	 * @param ps valeurs des 8 capteurs IR
+	 * @return true si une manœuvre est en cours (la couche a commandé les moteurs)
+	 */
+	private boolean escapeLayer(double[] ps) {
+		if (maneuverSteps == 0) {
+			// Pas de manœuvre en cours : on met à jour le compteur de blocage
+			if (isFrontBlocked(ps)) {
+				blockedCounter += 2;
+			} else {
+				blockedCounter = Math.max(0, blockedCounter - 1);
+			}
+			if (blockedCounter < 2 * secondsToSteps(BLOCKED_TIME)) {
+				return false;  // pas coincé : on laisse la main aux couches du dessous
+			}
+
+			// Coincé : on lance la manœuvre. L'angle aléatoire est tiré une seule
+			// fois ici, sinon le robot changerait de sens à chaque pas.
+			blockedCounter = 0;
+			maneuverSteps = secondsToSteps(BACKUP_TIME) + secondsToSteps(ESCAPE_ROTATION_TIME);
+			double speed = ESCAPE_MIN_ROTATION_SPEED
+					+ random.nextDouble() * (ESCAPE_MAX_ROTATION_SPEED - ESCAPE_MIN_ROTATION_SPEED);
+			escapeRotationSpeed = random.nextBoolean() ? speed : -speed;
+		}
+
+		// Manœuvre en cours : d'abord le recul, puis la rotation
+		if (maneuverSteps > secondsToSteps(ESCAPE_ROTATION_TIME)) {
+			move(-BACKUP_SPEED, -BACKUP_SPEED);
+		} else {
+			// escapeRotationSpeed > 0 : roue droite en avant, rotation vers la gauche
+			move(-escapeRotationSpeed, escapeRotationSpeed);
+		}
+		maneuverSteps--;
+		if (maneuverSteps == 0) {
+			// Fin du dégagement : on change de côté suivi pour ne pas revenir
+			// se coincer au même endroit en suivant le même mur
+			switchFollowedSide();
+		}
+		return true;
+	}
+
+	/**
+	 * Avant bloqué : un des capteurs avant (ps0, ps1, ps6, ps7) dépasse IR_THRESHOLD.
+	 * C'est la condition de C3, partagée avec le compteur de blocage de C4.
+	 * @param ps valeurs des 8 capteurs IR
+	 * @return true si un obstacle est devant
+	 */
+	private boolean isFrontBlocked(double[] ps) {
+		return ps[0] > IR_THRESHOLD || ps[1] > IR_THRESHOLD
+				|| ps[6] > IR_THRESHOLD || ps[7] > IR_THRESHOLD;
+	}
+
+	/**
+	 * Convertit une durée en nombre de pas de simulation (un pas dure timeStep ms)
+	 * @param seconds durée en secondes
+	 * @return le nombre de pas correspondant
+	 */
+	private int secondsToSteps(double seconds) {
+		return (int) Math.round(seconds * 1000 / timeStep);
+	}
+
+	/**
 	 * C3 Évitement : active si un capteur avant (ps0, ps1 à droite, ps6, ps7 à
 	 * gauche) dépasse IR_THRESHOLD. Le robot tourne alors sur place jusqu'à ce que
 	 * l'avant soit dégagé :
@@ -195,14 +314,15 @@ public class AutonomyTwo extends Robot {
 	 * @return true si un obstacle est devant (la couche a commandé les moteurs)
 	 */
 	private boolean avoidanceLayer(double[] ps) {
-		boolean obstacleAhead = ps[0] > IR_THRESHOLD || ps[1] > IR_THRESHOLD
-				|| ps[6] > IR_THRESHOLD || ps[7] > IR_THRESHOLD;
-		if (!obstacleAhead) {
+		if (!isFrontBlocked(ps)) {
 			return false;  // rien devant : on laisse la main aux couches du dessous
 		}
 
 		double rightFront = ps[0] + ps[1];
 		double leftFront = ps[6] + ps[7];
+		// Côtés où un capteur dépasse le seuil : c'est ce qui dit où est l'obstacle
+		boolean rightBlocked = ps[0] > IR_THRESHOLD || ps[1] > IR_THRESHOLD;
+		boolean leftBlocked = ps[6] > IR_THRESHOLD || ps[7] > IR_THRESHOLD;
 		double followedSideValue = followRightWall ? ps[2] : ps[5];
 		boolean turnLeft;
 		if (followedSideValue > WALL_DETECTION_THRESHOLD) {
@@ -212,14 +332,22 @@ public class AutonomyTwo extends Robot {
 			// arrive légèrement tourné vers l'extérieur, le mur de face paraît plus
 			// proche à l'opposé et le robot tournait vers le coin, où il se coinçait.
 			turnLeft = followRightWall;
+		} else if (rightBlocked != leftBlocked) {
+			// Obstacle d'un seul côté (arrivée en biais sur un mur) : on s'en écarte
+			// toujours. Sans cette règle, la diagonale seule (ex. ps6 = 120, ps7 = 67)
+			// donnait un écart gauche/droite proche de SIDE_MARGIN : selon le bruit,
+			// le robot tournait à droite un pas, puis le départage du dessous le
+			// renvoyait vers le mur au pas suivant, et il restait figé.
+			turnLeft = rightBlocked;
 		} else if (rightFront - leftFront > SIDE_MARGIN) {
 			turnLeft = true;              // obstacle nettement à droite : on s'en écarte
 		} else if (leftFront - rightFront > SIDE_MARGIN) {
 			turnLeft = false;             // obstacle nettement à gauche : on s'en écarte
 		} else {
-			// Obstacle en face : sans départage, le sens pouvait changer d'un pas à
-			// l'autre. Le sens reste ensuite stable : en tournant à gauche, l'obstacle
-			// passe à droite, donc la règle du dessus confirme le même sens.
+			// Obstacle en face (les deux côtés bloqués à peu près autant) : sans
+			// départage, le sens pouvait changer d'un pas à l'autre. Le sens reste
+			// ensuite stable : en tournant à gauche, l'obstacle passe à droite, donc
+			// les règles du dessus confirment le même sens.
 			turnLeft = followRightWall;
 		}
 		// Après une bascule du côté suivi, l'ancien mur est du côté non suivi : le
@@ -279,8 +407,23 @@ public class AutonomyTwo extends Robot {
 		double sideValue = followRightWall ? ps[2] : ps[5];
 		double diagonalValue = followRightWall ? ps[1] : ps[6];
 		if (sideValue < WALL_DETECTION_THRESHOLD) {
-			return false;  // pas de mur du côté suivi : on laisse la main à l'exploration
+			// Le mur suivi n'est plus vu. Si on le voyait il y a peu, c'est qu'on
+			// vient de dépasser son extrémité : on le contourne en tournant vers le
+			// côté suivi (règle de la main droite ou gauche). Sinon, on est en
+			// terrain dégagé et on laisse la main à l'exploration.
+			if (stepsSinceWall >= secondsToSteps(WRAP_TIME)) {
+				return false;
+			}
+			stepsSinceWall++;
+			// Arc de cercle : la roue côté mur va moins vite que l'autre
+			if (followRightWall) {
+				move(WALL_SPEED, WRAP_INNER_SPEED);   // on tourne à droite, autour du bout du mur
+			} else {
+				move(WRAP_INNER_SPEED, WALL_SPEED);   // on tourne à gauche
+			}
+			return true;
 		}
+		stepsSinceWall = 0;  // mur vu : on le suit normalement
 
 		// error > 0 : trop près du mur (la valeur IR augmente quand on s'approche)
 		// ou orienté vers lui (la diagonale dépasse sa valeur de repos).
@@ -314,9 +457,19 @@ public class AutonomyTwo extends Robot {
 		stepsWithoutTarget++;
 		// conversion secondes -> pas : un pas dure timeStep millisecondes
 		if (stepsWithoutTarget * timeStep >= SIDE_SWITCH_TIME * 1000) {
-			followRightWall = !followRightWall;
+			switchFollowedSide();
 			stepsWithoutTarget = 0;
 		}
+	}
+
+	/**
+	 * Change le côté suivi (appelé par le minuteur T_SWITCH et à la fin de C4).
+	 * Le contournement en cours est annulé : il concernait l'ancien mur, et sans
+	 * cela le robot partirait en arc de cercle vers un côté où il n'y a rien.
+	 */
+	private void switchFollowedSide() {
+		followRightWall = !followRightWall;
+		stepsSinceWall = secondsToSteps(WRAP_TIME);
 	}
 
 	/**
