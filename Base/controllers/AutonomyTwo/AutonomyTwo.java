@@ -4,8 +4,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -85,6 +83,17 @@ public class AutonomyTwo extends Robot {
 	 *  demi-tour prend environ 5 s ; au-delà, il n'y a pas de mur à contourner
 	 *  (le robot était dans un espace ouvert) et C0 reprend la main. */
 	private static final double WRAP_TIME = 6;
+	/** C1 : durée minimale (en secondes) d'un contournement pour qu'il compte dans
+	 *  la détection d'îlot. Un vrai contournement dure 2,5 s (90°) à 5 s (180°) ;
+	 *  en dessous d'1 s, c'est le capteur latéral qui a perdu le mur un instant. */
+	private static final double MIN_WRAP_TIME = 1;
+	/** C1 : nombre de contournements successifs, sans angle rentrant entre eux, au
+	 *  bout duquel on considère que le robot tourne autour d'un îlot (mur qui ne
+	 *  touche aucun autre mur). Un mur fin se contourne en 2 virages de 180° par
+	 *  tour : 3 correspondent à un tour et demi. Le long d'un mur relié au reste,
+	 *  les contournements alternent avec des angles rentrants et le compteur
+	 *  dépasse rarement 2. */
+	private static final int ISLAND_WRAP_COUNT = 3;
 	/** C4 : durée (en secondes) pendant laquelle l'avant doit rester bloqué sans
 	 *  interruption pour déclencher le dégagement. Une rotation de C3 à 30 % fait
 	 *  environ 85° par seconde : 3 s correspondent à plus de 180°, ce qu'un angle
@@ -114,6 +123,10 @@ public class AutonomyTwo extends Robot {
 	/** C1 : nombre de pas depuis que le mur suivi n'est plus vu. Au départ, on
 	 *  ne suit aucun mur : la valeur est déjà au maximum, pas de contournement. */
 	private int stepsSinceWall = Integer.MAX_VALUE;
+	/** C1 : nombre de contournements depuis le dernier angle rentrant (détection
+	 *  d'îlot, sur le principe de l'algorithme de Pledge : on compte les virages,
+	 *  pas les positions). Remis à 0 par C3 à chaque angle rentrant. */
+	private int wrapCount = 0;
 	/** C4 : compteur de blocage « à fuite » : +2 à chaque pas où l'avant est
 	 *  bloqué, -1 à chaque pas où il est libre (sans descendre sous 0). */
 	private int blockedCounter = 0;
@@ -123,24 +136,15 @@ public class AutonomyTwo extends Robot {
 	private double escapeRotationSpeed = 0;
 
 	// ===== Mesures pour les tests =====
-	// Ces variables sont seulement écrites, jamais lues par les couches : elles ne
-	// changent rien au comportement de l'agent (qui reste réactif), elles servent
+	// Le compteur ci-dessous est seulement écrit, jamais lu par les couches : il ne
+	// change rien au comportement de l'agent (qui reste réactif), il sert
 	// uniquement à remplir le fichier de résultats en fin d'essai.
-	/** Nom de la configuration testée, recopié dans le fichier de résultats
-	 *  (ex. « complet », ou « sans C4 » pour les tests d'ablation) */
-	private static final String TEST_CONFIG = "complet";
 	/** Durée maximale d'un essai (en secondes de temps simulé) : au-delà, l'essai
 	 *  est compté comme un échec. 600 s laissent le temps à T_SWITCH (180 s) de
 	 *  faire changer le côté suivi plusieurs fois. */
 	private static final double TIME_LIMIT = 600;
 	/** Nombre de pas passés dans chaque couche (indice = numéro de la couche, C0 à C5) */
 	private final int[] stepsPerLayer = new int[6];
-	/** Nombre de déclenchements de C4 (une manœuvre complète compte pour un) */
-	private int escapeCount = 0;
-	/** Nombre de changements du côté suivi (par T_SWITCH ou à la fin de C4) */
-	private int sideSwitchCount = 0;
-	/** Temps simulé de la première détection de la cible par la caméra (-1 = jamais vue) */
-	private double firstDetectionTime = -1;
 
 
 	public AutonomyTwo() {
@@ -195,7 +199,6 @@ public class AutonomyTwo extends Robot {
 		// main control loop: perform simulation steps of timeStep milliseconds
 		// and leave the loop when the simulation is over
 		int debugStep = 0;  // DEBUG : compteur de pas pour l'affichage, à retirer
-		int previousLayer = -1;  // mesure : couche active au pas précédent
 		while (step(timeStep) != -1) {
 			// 1. Perception : on relit les capteurs à chaque pas, sans rien mémoriser
 			double[] ps = readDistanceSensorValues();
@@ -234,21 +237,27 @@ public class AutonomyTwo extends Robot {
 
 			// 3. Mesures (sans effet sur le comportement), puis fin de l'essai si la
 			// cible est atteinte (C5 active) ou si le temps maximal est écoulé
-			recordMeasures(activeLayer, previousLayer, target);
-			previousLayer = activeLayer;
+			stepsPerLayer[activeLayer]++;
 			if (activeLayer == 5 || getTime() >= TIME_LIMIT) {
 				move(0, 0);  // en cas d'échec, le robot roulait encore
 				saveResult(activeLayer == 5);
-				break;  // l'essai est fini : le contrôleur s'arrête
+				// Les commandes (moteurs, LEDs) ne sont envoyées au simulateur qu'au
+				// step() suivant : en sortant tout de suite de la boucle, l'arrêt
+				// n'était jamais transmis et le robot gardait la vitesse de C2. On
+				// continue donc à faire des pas, sans rien commander, jusqu'au Reset.
+				while (step(timeStep) != -1) {
+				}
+				break;
 			}
 
 			// DEBUG : affichage temporaire pour régler les seuils (tous les 4 pas, soit
 			// environ 4 lignes par seconde). Avant : ps0, ps7 ; diagonales : ps1, ps6 ;
 			// côtés : ps2 (droite), ps5 (gauche). À retirer une fois les seuils réglés.
 			if (debugStep++ % 4 == 0) {
-				System.out.printf("mur=%s contour=%s bloc=%d/%d manoeuvre=%d | avant ps7=%.0f ps0=%.0f | diag ps6=%.0f ps1=%.0f | cotes ps5=%.0f ps2=%.0f%n",
+				System.out.printf("mur=%s contour=%s ilot=%d bloc=%d/%d manoeuvre=%d | avant ps7=%.0f ps0=%.0f | diag ps6=%.0f ps1=%.0f | cotes ps5=%.0f ps2=%.0f%n",
 						followRightWall ? "D" : "G",
 						stepsSinceWall < secondsToSteps(WRAP_TIME) ? String.valueOf(stepsSinceWall) : "-",
+						wrapCount,
 						blockedCounter, 2 * secondsToSteps(BLOCKED_TIME), maneuverSteps,
 						ps[7], ps[0], ps[6], ps[1], ps[5], ps[2]);
 			}
@@ -381,6 +390,9 @@ public class AutonomyTwo extends Robot {
 			// arrive légèrement tourné vers l'extérieur, le mur de face paraît plus
 			// proche à l'opposé et le robot tournait vers le coin, où il se coinçait.
 			turnLeft = followRightWall;
+			// Un angle rentrant prouve que le mur suivi est relié à un autre mur :
+			// ce n'est pas un îlot, on remet le compteur de contournements à zéro.
+			wrapCount = 0;
 		} else if (rightBlocked != leftBlocked) {
 			// Obstacle d'un seul côté (arrivée en biais sur un mur) : on s'en écarte
 			// toujours. Sans cette règle, la diagonale seule (ex. ps6 = 120, ps7 = 67)
@@ -449,6 +461,9 @@ public class AutonomyTwo extends Robot {
 	 * l'écart : il augmente dès que le robot pointe vers le mur, ce qui permet de
 	 * corriger l'angle avant que l'avant ne soit bloqué et que C3 reprenne la main.
 	 * Les angles rentrants (mur devant) sont gérés par C3, qui est au-dessus.
+	 * Détection d'îlot : après ISLAND_WRAP_COUNT contournements sans angle
+	 * rentrant, le côté suivi change pour ne pas tourner indéfiniment autour
+	 * d'un mur isolé.
 	 * @param ps valeurs des 8 capteurs IR
 	 * @return true si un mur est vu du côté suivi (la couche a commandé les moteurs)
 	 */
@@ -471,6 +486,21 @@ public class AutonomyTwo extends Robot {
 				move(WRAP_INNER_SPEED, WALL_SPEED);   // on tourne à gauche
 			}
 			return true;
+		}
+		// Mur retrouvé après un contournement d'au moins MIN_WRAP_TIME : on le compte.
+		// (stepsSinceWall vaut WRAP_TIME quand le contournement a échoué ou qu'il n'y
+		// en avait pas, ce cas n'est donc pas compté.)
+		if (stepsSinceWall >= secondsToSteps(MIN_WRAP_TIME)
+				&& stepsSinceWall < secondsToSteps(WRAP_TIME)) {
+			wrapCount++;
+			if (wrapCount >= ISLAND_WRAP_COUNT) {
+				// Que des virages vers le mur, jamais d'angle rentrant : le robot
+				// tourne autour d'un îlot. On change de côté suivi : l'îlot passe du
+				// côté non suivi et C0 emmène le robot plus loin.
+				wrapCount = 0;
+				switchFollowedSide();
+				return false;
+			}
 		}
 		stepsSinceWall = 0;  // mur vu : on le suit normalement
 
@@ -519,25 +549,6 @@ public class AutonomyTwo extends Robot {
 	private void switchFollowedSide() {
 		followRightWall = !followRightWall;
 		stepsSinceWall = secondsToSteps(WRAP_TIME);
-		sideSwitchCount++;  // mesure
-	}
-
-	/**
-	 * Mesures : met à jour les compteurs de l'essai à chaque pas.
-	 * Rien de ce qui est compté ici n'est relu par les couches.
-	 * @param activeLayer couche qui a commandé les moteurs à ce pas (0 à 5)
-	 * @param previousLayer couche active au pas précédent (-1 au premier pas)
-	 * @param target la cible reconnue par la caméra, ou null
-	 */
-	private void recordMeasures(int activeLayer, int previousLayer, CameraRecognitionObject target) {
-		stepsPerLayer[activeLayer]++;
-		// Une manœuvre de C4 dure plusieurs pas : on ne compte que son premier pas
-		if (activeLayer == 4 && previousLayer != 4) {
-			escapeCount++;
-		}
-		if (target != null && firstDetectionTime < 0) {
-			firstDetectionTime = getTime();
-		}
 	}
 
 	/**
@@ -556,14 +567,9 @@ public class AutonomyTwo extends Robot {
 		String world = Paths.get(getWorldPath()).getFileName().toString().replace(".wbt", "");
 
 		StringBuilder line = new StringBuilder();
-		line.append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
-		line.append(';').append(world);
-		line.append(';').append(TEST_CONFIG);
+		line.append(world);
 		line.append(';').append(success ? 1 : 0);
 		line.append(';').append(String.format(Locale.FRANCE, "%.2f", getTime()));
-		line.append(';').append(firstDetectionTime < 0 ? "" : String.format(Locale.FRANCE, "%.2f", firstDetectionTime));
-		line.append(';').append(escapeCount);
-		line.append(';').append(sideSwitchCount);
 		// Part du temps passé dans chaque couche, en %
 		for (int layer = 0; layer < stepsPerLayer.length; layer++) {
 			line.append(';').append(String.format(Locale.FRANCE, "%.1f", 100.0 * stepsPerLayer[layer] / totalSteps));
@@ -573,8 +579,7 @@ public class AutonomyTwo extends Robot {
 		try {
 			Files.createDirectories(file.getParent());
 			if (!Files.exists(file)) {
-				Files.write(file, List.of("date;monde;configuration;reussite;temps_s;premiere_detection_s;"
-						+ "declenchements_C4;changements_cote;C0_%;C1_%;C2_%;C3_%;C4_%;C5_%"));
+				Files.write(file, List.of("monde;reussite;temps_s;C0_%;C1_%;C2_%;C3_%;C4_%;C5_%"));
 			}
 			Files.write(file, List.of(line.toString()), StandardOpenOption.APPEND);
 			System.out.println("RESULTAT : " + line);
