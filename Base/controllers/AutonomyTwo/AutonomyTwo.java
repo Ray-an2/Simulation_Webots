@@ -1,6 +1,14 @@
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 import com.cyberbotics.webots.controller.Camera;
@@ -114,6 +122,26 @@ public class AutonomyTwo extends Robot {
 	/** C4 : vitesse de rotation tirée au début de la manœuvre (> 0 = vers la gauche) */
 	private double escapeRotationSpeed = 0;
 
+	// ===== Mesures pour les tests =====
+	// Ces variables sont seulement écrites, jamais lues par les couches : elles ne
+	// changent rien au comportement de l'agent (qui reste réactif), elles servent
+	// uniquement à remplir le fichier de résultats en fin d'essai.
+	/** Nom de la configuration testée, recopié dans le fichier de résultats
+	 *  (ex. « complet », ou « sans C4 » pour les tests d'ablation) */
+	private static final String TEST_CONFIG = "complet";
+	/** Durée maximale d'un essai (en secondes de temps simulé) : au-delà, l'essai
+	 *  est compté comme un échec. 600 s laissent le temps à T_SWITCH (180 s) de
+	 *  faire changer le côté suivi plusieurs fois. */
+	private static final double TIME_LIMIT = 600;
+	/** Nombre de pas passés dans chaque couche (indice = numéro de la couche, C0 à C5) */
+	private final int[] stepsPerLayer = new int[6];
+	/** Nombre de déclenchements de C4 (une manœuvre complète compte pour un) */
+	private int escapeCount = 0;
+	/** Nombre de changements du côté suivi (par T_SWITCH ou à la fin de C4) */
+	private int sideSwitchCount = 0;
+	/** Temps simulé de la première détection de la cible par la caméra (-1 = jamais vue) */
+	private double firstDetectionTime = -1;
+
 
 	public AutonomyTwo() {
 		timeStep = 64;  // set the control time step
@@ -167,6 +195,7 @@ public class AutonomyTwo extends Robot {
 		// main control loop: perform simulation steps of timeStep milliseconds
 		// and leave the loop when the simulation is over
 		int debugStep = 0;  // DEBUG : compteur de pas pour l'affichage, à retirer
+		int previousLayer = -1;  // mesure : couche active au pas précédent
 		while (step(timeStep) != -1) {
 			// 1. Perception : on relit les capteurs à chaque pas, sans rien mémoriser
 			double[] ps = readDistanceSensorValues();
@@ -180,18 +209,38 @@ public class AutonomyTwo extends Robot {
 			// 2. Subsomption : les couches sont essayées de la plus prioritaire à la
 			// moins prioritaire. Chaque méthode renvoie true si sa condition est vraie,
 			// et dans ce cas c'est elle qui a commandé les moteurs pour ce pas.
-			// Le || s'arrête au premier true : les couches du dessous ne sont pas
+			// Le else if s'arrête au premier true : les couches du dessous ne sont pas
 			// consultées, c'est exactement la suppression (S) du schéma.
+			// On retient le numéro de la couche qui a gagné, pour les mesures.
 			// C5 est au-dessus de C3 : en arrivant, les IR voient aussi la cible
 			// et C3 ferait tourner le robot au lieu de l'arrêter.
 			// C4 est au-dessus de C3 : c'est justement quand C3 n'arrive pas à
 			// dégager l'avant que C4 doit lui retirer la main.
-			boolean handled = stopLayer(target)
-					|| escapeLayer(ps)
-					|| avoidanceLayer(ps)
-					|| attractionLayer(target)
-					|| wallFollowingLayer(ps)
-					|| explorationLayer();
+			int activeLayer;
+			if (stopLayer(target)) {
+				activeLayer = 5;
+			} else if (escapeLayer(ps)) {
+				activeLayer = 4;
+			} else if (avoidanceLayer(ps)) {
+				activeLayer = 3;
+			} else if (attractionLayer(target)) {
+				activeLayer = 2;
+			} else if (wallFollowingLayer(ps)) {
+				activeLayer = 1;
+			} else {
+				explorationLayer();  // C0 est toujours active
+				activeLayer = 0;
+			}
+
+			// 3. Mesures (sans effet sur le comportement), puis fin de l'essai si la
+			// cible est atteinte (C5 active) ou si le temps maximal est écoulé
+			recordMeasures(activeLayer, previousLayer, target);
+			previousLayer = activeLayer;
+			if (activeLayer == 5 || getTime() >= TIME_LIMIT) {
+				move(0, 0);  // en cas d'échec, le robot roulait encore
+				saveResult(activeLayer == 5);
+				break;  // l'essai est fini : le contrôleur s'arrête
+			}
 
 			// DEBUG : affichage temporaire pour régler les seuils (tous les 4 pas, soit
 			// environ 4 lignes par seconde). Avant : ps0, ps7 ; diagonales : ps1, ps6 ;
@@ -470,6 +519,68 @@ public class AutonomyTwo extends Robot {
 	private void switchFollowedSide() {
 		followRightWall = !followRightWall;
 		stepsSinceWall = secondsToSteps(WRAP_TIME);
+		sideSwitchCount++;  // mesure
+	}
+
+	/**
+	 * Mesures : met à jour les compteurs de l'essai à chaque pas.
+	 * Rien de ce qui est compté ici n'est relu par les couches.
+	 * @param activeLayer couche qui a commandé les moteurs à ce pas (0 à 5)
+	 * @param previousLayer couche active au pas précédent (-1 au premier pas)
+	 * @param target la cible reconnue par la caméra, ou null
+	 */
+	private void recordMeasures(int activeLayer, int previousLayer, CameraRecognitionObject target) {
+		stepsPerLayer[activeLayer]++;
+		// Une manœuvre de C4 dure plusieurs pas : on ne compte que son premier pas
+		if (activeLayer == 4 && previousLayer != 4) {
+			escapeCount++;
+		}
+		if (target != null && firstDetectionTime < 0) {
+			firstDetectionTime = getTime();
+		}
+	}
+
+	/**
+	 * Mesures : ajoute une ligne décrivant l'essai à la fin du fichier
+	 * resultats/resultats.csv du projet (créé avec sa ligne d'en-tête s'il
+	 * n'existe pas). Format français : séparateur « ; » et virgule décimale,
+	 * pour que le fichier s'ouvre directement dans Excel ou LibreOffice.
+	 * @param success true si la cible a été atteinte, false si le temps est écoulé
+	 */
+	private void saveResult(boolean success) {
+		int totalSteps = 0;
+		for (int steps : stepsPerLayer) {
+			totalSteps += steps;
+		}
+		// Nom du monde sans le dossier ni l'extension, ex. « obstacles_challenge_w1 »
+		String world = Paths.get(getWorldPath()).getFileName().toString().replace(".wbt", "");
+
+		StringBuilder line = new StringBuilder();
+		line.append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+		line.append(';').append(world);
+		line.append(';').append(TEST_CONFIG);
+		line.append(';').append(success ? 1 : 0);
+		line.append(';').append(String.format(Locale.FRANCE, "%.2f", getTime()));
+		line.append(';').append(firstDetectionTime < 0 ? "" : String.format(Locale.FRANCE, "%.2f", firstDetectionTime));
+		line.append(';').append(escapeCount);
+		line.append(';').append(sideSwitchCount);
+		// Part du temps passé dans chaque couche, en %
+		for (int layer = 0; layer < stepsPerLayer.length; layer++) {
+			line.append(';').append(String.format(Locale.FRANCE, "%.1f", 100.0 * stepsPerLayer[layer] / totalSteps));
+		}
+
+		Path file = Paths.get(getProjectPath(), "resultats", "resultats.csv");
+		try {
+			Files.createDirectories(file.getParent());
+			if (!Files.exists(file)) {
+				Files.write(file, List.of("date;monde;configuration;reussite;temps_s;premiere_detection_s;"
+						+ "declenchements_C4;changements_cote;C0_%;C1_%;C2_%;C3_%;C4_%;C5_%"));
+			}
+			Files.write(file, List.of(line.toString()), StandardOpenOption.APPEND);
+			System.out.println("RESULTAT : " + line);
+		} catch (IOException e) {
+			System.err.println("Impossible d'écrire " + file + " : " + e.getMessage());
+		}
 	}
 
 	/**
