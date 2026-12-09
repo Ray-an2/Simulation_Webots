@@ -1,0 +1,623 @@
+Pour 1 robot : 
+test1
+temps : 300s
+echec
+
+
+test2
+temps : 75s
+distance parcourue epuck0 : 4.26699 m
+Efficacité d'epuck0 : 0.214575
+Efficacité : 21.4575 
+
+test3
+temps : 27s
+distance parcourue epuck0 : 1.54938 m
+Efficacité d'epuck0 : 0.822484
+Efficacité : 82.2484 
+
+test4
+temps : 73s
+distance parcourue epuck0 : 4.09232 m
+Efficacité d'epuck0 : 0.245764
+Efficacité : 24.5764
+
+test5
+temps : 27s
+distance parcourue epuck0 : 1.53534 m
+Efficacité d'epuck0 : 0.559639
+Efficacité : 55.9639
+
+////////////////////////////////////////
+
+Pour 2 robot : 
+test1
+temps : 245s
+distance parcourue epuck0 : 13.474 m
+Efficacité d'epuck0 : 0.0976136
+distance parcourue epuck1 : 10.8027 m
+Efficacité d'epuck1 : 0.138523
+Efficacité : 11.5818
+
+
+test2
+temps : 65s
+distance parcourue epuck0 : 3.23178 m
+Efficacité d'epuck0 : 0.444695
+distance parcourue epuck1 : 3.54252 m
+Efficacité d'epuck1 : 0.455911
+Efficacité : 45.056
+
+test3
+temps : 6s
+distance parcourue epuck0 : 0.256963 m
+Efficacité d'epuck0 : 0.716702
+distance parcourue epuck1 : 0.192438 m
+Efficacité d'epuck1 : 1.31208
+Efficacité : 97.1649 
+
+test4
+temps : 172s
+distance parcourue epuck0 : 7.16529 m
+Efficacité d'epuck0 : 0.234489
+distance parcourue epuck1 : 9.59565 m
+Efficacité d'epuck1 : 0.195646
+Efficacité : 21.2251 
+
+test5
+temps : 99s
+distance parcourue epuck0 : 5.74948 m
+Efficacité d'epuck0 : 0.274926
+distance parcourue epuck1 : 3.2947 m
+Efficacité d'epuck1 : 0.540448
+Efficacité : 37.1653 
+
+test6
+temps : 245s
+distance parcourue epuck0 : 13.474 m
+Efficacité d'epuck0 : 0.0976136
+distance parcourue epuck1 : 10.8027 m
+Efficacité d'epuck1 : 0.138523
+Efficacité : 11.5818
+
+
+test7
+temps : 13s
+distance parcourue epuck0 : 0.566678 m
+Efficacité d'epuck0 : 1.00036
+distance parcourue epuck1 : 0.544592 m
+Efficacité d'epuck1 : 0.838446
+Efficacité : 92.1014
+
+test8
+temps : 66s
+distance parcourue epuck0 : 3.82831 m
+Efficacité d'epuck0 : 0.399346
+distance parcourue epuck1 : 2.35396 m
+Efficacité d'epuck1 : 0.568197
+Efficacité : 46.3638 
+
+test9
+temps : 77s
+distance parcourue epuck0 : 2.63588 m
+Efficacité d'epuck0 : 0.581185
+distance parcourue epuck1 : 4.15813 m
+Efficacité d'epuck1 : 0.328204
+Efficacité : 42.6353
+
+test10
+temps : 78s
+distance parcourue epuck0 : 2.65948 m
+Efficacité d'epuck0 : 0.336495
+distance parcourue epuck1 : 3.90205 m
+Efficacité d'epuck1 : 0.184769
+Efficacité : 24.6266 
+
+////////////////////////////////////////
+
+Pour 4 robot : 
+test1
+temps : 21s
+distance parcourue epuck0 : 0.923956 m
+Efficacité d'epuck0 : 0.963439
+distance parcourue epuck1 : 0.922402 m
+Efficacité d'epuck1 : 0.802199
+distance parcourue epuck2 : 0.578326 m
+Efficacité d'epuck2 : 1.05517
+distance parcourue epuck3 : 0.525215 m
+Efficacité d'epuck3 : 0.974034
+Efficacité : 93.2891
+
+
+test2
+temps : 81s
+distance parcourue epuck0 : 2.70184 m
+Efficacité d'epuck0 : 0.610862
+distance parcourue epuck1 : 2.62549 m
+Efficacité d'epuck1 : 0.554257
+distance parcourue epuck2 : 4.42019 m
+Efficacité d'epuck2 : 0.285325
+distance parcourue epuck3 : 4.01874 m
+Efficacité d'epuck3 : 0.265998
+Efficacité : 39.4865
+
+test3
+temps : 50s
+echec
+
+test4
+temps : 258s
+distance parcourue epuck0 : 12.7512 m
+Efficacité d'epuck0 : 0.105293
+distance parcourue epuck1 : 13.1019 m
+Efficacité d'epuck1 : 0.0873471
+distance parcourue epuck2 : 11.2315 m
+Efficacité d'epuck2 : 0.084301
+distance parcourue epuck3 : 9.87211 m
+Efficacité d'epuck3 : 0.0759919
+Efficacité : 8.91044
+
+test5
+temps : 157s
+distance parcourue epuck0 : 8.53858 m
+Efficacité d'epuck0 : 0.192725
+distance parcourue epuck1 : 8.53812 m
+Efficacité d'epuck1 : 0.215314
+distance parcourue epuck2 : 5.06172 m
+Efficacité d'epuck2 : 0.401521
+distance parcourue epuck3 : 4.62197 m
+Efficacité d'epuck3 : 0.481907
+Efficacité : 28.9372 
+
+test6
+temps : 79s
+distance parcourue epuck0 : 3.51788 m
+Efficacité d'epuck0 : 0.331996
+distance parcourue epuck1 : 2.24664 m
+Efficacité d'epuck1 : 0.432867
+distance parcourue epuck2 : 4.17667 m
+Efficacité d'epuck2 : 0.186472
+distance parcourue epuck3 : 3.42749 m
+Efficacité d'epuck3 : 0.171599
+Efficacité : 26.236 
+
+
+test7
+temps : 8s
+distance parcourue epuck0 : 0.479074 m
+Efficacité d'epuck0 : 1.05353
+distance parcourue epuck1 : 0.41823 m
+Efficacité d'epuck1 : 1.00548
+distance parcourue epuck2 : 0.398273 m
+Efficacité d'epuck2 : 0.979228
+distance parcourue epuck3 : 0.416299 m
+Efficacité d'epuck3 : 1.01014
+Efficacité : 101.395
+
+test8
+temps : 24s
+distance parcourue epuck0 : 1.13003 m
+Efficacité d'epuck0 : 0.972477
+distance parcourue epuck1 : 0.946652 m
+Efficacité d'epuck1 : 0.958547
+distance parcourue epuck2 : 0.840364 m
+Efficacité d'epuck2 : 0.855974
+distance parcourue epuck3 : 0.5155 m
+Efficacité d'epuck3 : 1.04199
+Efficacité : 95.0553 
+
+test9
+temps : 152s
+distance parcourue epuck0 : 5.46283 m
+Efficacité d'epuck0 : 0.250808
+distance parcourue epuck1 : 5.27089 m
+Efficacité d'epuck1 : 0.227292
+distance parcourue epuck2 : 8.4878 m
+Efficacité d'epuck2 : 0.121828
+distance parcourue epuck3 : 7.77651 m
+Efficacité d'epuck3 : 0.113383
+Efficacité : 16.6084 
+
+test10
+temps : 18s
+distance parcourue epuck0 : 0.570243 m
+Efficacité d'epuck0 : 0.784242
+distance parcourue epuck1 : 0.475358 m
+Efficacité d'epuck1 : 1.05688
+distance parcourue epuck2 : 0.529471 m
+Efficacité d'epuck2 : 1.1372
+distance parcourue epuck3 : 0.703342 m
+Efficacité d'epuck3 : 1.04203
+Efficacité : 100.273
+
+////////////////////////////////////////
+
+Pour 8 robot : 
+test1
+temps : 50s
+distance parcourue epuck0 : 1.25786 m
+Efficacité d'epuck0 : 0.943512
+distance parcourue epuck1 : 1.09398 m
+Efficacité d'epuck1 : 0.947924
+distance parcourue epuck2 : 0.823912 m
+Efficacité d'epuck2 : 1.09546
+distance parcourue epuck3 : 0.846971 m
+Efficacité d'epuck3 : 0.932055
+distance parcourue epuck4 : 1.14588 m
+Efficacité d'epuck4 : 0.934438
+distance parcourue epuck5 : 1.11984 m
+Efficacité d'epuck5 : 0.809072
+distance parcourue epuck6 : 0.681014 m
+Efficacité d'epuck6 : 1.10745
+distance parcourue epuck7 : 0.561785 m
+Efficacité d'epuck7 : 1.1072
+Efficacité : 96.5151 
+
+
+test2
+temps : 180
+echec
+
+test3
+temps : 35s
+distance parcourue epuck0 : 0.649458 m
+Efficacité d'epuck0 : 0.856446
+distance parcourue epuck1 : 0.824018 m
+Efficacité d'epuck1 : 0.856818
+distance parcourue epuck2 : 1.21513 m
+Efficacité d'epuck2 : 0.717295
+distance parcourue epuck3 : 1.38681 m
+Efficacité d'epuck3 : 0.754912
+distance parcourue epuck4 : 0.388737 m
+Efficacité d'epuck4 : 1.0978
+distance parcourue epuck5 : 0.723882 m
+Efficacité d'epuck5 : 0.828458
+distance parcourue epuck6 : 0.953631 m
+Efficacité d'epuck6 : 0.82052
+distance parcourue epuck7 : 1.12854 m
+Efficacité d'epuck7 : 0.860096
+Efficacité : 81.9836
+
+test4
+temps : 60s
+echec 
+
+test5
+temps : 34s
+distance parcourue epuck0 : 1.33485 m
+Efficacité d'epuck0 : 0.941046
+distance parcourue epuck1 : 1.33701 m
+Efficacité d'epuck1 : 0.839765
+distance parcourue epuck2 : 1.2157 m
+Efficacité d'epuck2 : 0.828479
+distance parcourue epuck3 : 1.27514 m
+Efficacité d'epuck3 : 0.717326
+distance parcourue epuck4 : 1.26821 m
+Efficacité d'epuck4 : 0.88417
+distance parcourue epuck5 : 1.02087 m
+Efficacité d'epuck5 : 0.953415
+distance parcourue epuck6 : 0.810982 m
+Efficacité d'epuck6 : 1.03827
+distance parcourue epuck7 : 0.724372 m
+Efficacité d'epuck7 : 1.01346
+Efficacité : 88.6998 
+
+test6
+temps : 76s
+distance parcourue epuck0 : 3.31052 m
+Efficacité d'epuck0 : 0.254567
+distance parcourue epuck1 : 2.46688 m
+Efficacité d'epuck1 : 0.41367
+distance parcourue epuck2 : 1.95647 m
+Efficacité d'epuck2 : 0.615392
+distance parcourue epuck3 : 2.41367 m
+Efficacité d'epuck3 : 0.576455
+distance parcourue epuck4 : 2.62557 m
+Efficacité d'epuck4 : 0.363426
+distance parcourue epuck5 : 3.60513 m
+Efficacité d'epuck5 : 0.309979
+distance parcourue epuck6 : 4.0598 m
+Efficacité d'epuck6 : 0.31763
+distance parcourue epuck7 : 4.26139 m
+Efficacité d'epuck7 : 0.344391
+Efficacité : 37.6017
+
+test7
+temps : 31s
+distance parcourue epuck0 : 0.569418 m
+Efficacité d'epuck0 : 0.702607
+distance parcourue epuck1 : 0.467871 m
+Efficacité d'epuck1 : 0.913073
+distance parcourue epuck2 : 0.450026 m
+Efficacité d'epuck2 : 1.12888
+distance parcourue epuck3 : 0.619171 m
+Efficacité d'epuck3 : 1.014
+distance parcourue epuck4 : 0.662266 m
+Efficacité d'epuck4 : 0.906069
+distance parcourue epuck5 : 0.754893 m
+Efficacité d'epuck5 : 0.822602
+distance parcourue epuck6 : 0.700303 m
+Efficacité d'epuck6 : 0.978434
+distance parcourue epuck7 : 1.08257 m
+Efficacité d'epuck7 : 0.724845
+Efficacité : 87.7048 
+
+test8
+temps : 26s
+distance parcourue epuck0 : 0.76668 m
+Efficacité d'epuck0 : 0.782671
+distance parcourue epuck1 : 0.664283 m
+Efficacité d'epuck1 : 0.934807
+distance parcourue epuck2 : 0.671425 m
+Efficacité d'epuck2 : 1.02052
+distance parcourue epuck3 : 0.793073 m
+Efficacité d'epuck3 : 0.98944
+distance parcourue epuck4 : 0.876177 m
+Efficacité d'epuck4 : 0.913112
+distance parcourue epuck5 : 0.964581 m
+Efficacité d'epuck5 : 0.847053
+distance parcourue epuck6 : 0.919011 m
+Efficacité d'epuck6 : 0.946767
+distance parcourue epuck7 : 1.11531 m
+Efficacité d'epuck7 : 0.855737
+Efficacité : 90.5767  
+
+test9
+temps : 12s
+distance parcourue epuck0 : 0.397079 m
+Efficacité d'epuck0 : 1.04698
+distance parcourue epuck1 : 0.170397 m
+Efficacité d'epuck1 : 1.52067
+distance parcourue epuck2 : 0.155477 m
+Efficacité d'epuck2 : 0.925889
+distance parcourue epuck3 : 0.138639 m
+Efficacité d'epuck3 : 0.809409
+distance parcourue epuck4 : 0.484013 m
+Efficacité d'epuck4 : 1.11972
+distance parcourue epuck5 : 0.393403 m
+Efficacité d'epuck5 : 1.05676
+distance parcourue epuck6 : 0.353039 m
+Efficacité d'epuck6 : 0.941563
+distance parcourue epuck7 : 0.320722 m
+Efficacité d'epuck7 : 0.971017
+Efficacité : 104.964 
+
+test10
+temps : 52s
+distance parcourue epuck0 : 1.30176 m
+Efficacité d'epuck0 : 0.9398
+distance parcourue epuck1 : 1.5997 m
+Efficacité d'epuck1 : 0.640075
+distance parcourue epuck2 : 1.01862 m
+Efficacité d'epuck2 : 0.80959
+distance parcourue epuck3 : 0.807672 m
+Efficacité d'epuck3 : 0.774731
+distance parcourue epuck4 : 1.38413 m
+Efficacité d'epuck4 : 0.883872
+distance parcourue epuck5 : 1.16876 m
+Efficacité d'epuck5 : 0.876082
+distance parcourue epuck6 : 0.849381 m
+Efficacité d'epuck6 : 0.970898
+distance parcourue epuck7 : 0.669826 m
+Efficacité d'epuck7 : 0.934165
+Efficacité : 84.0404 
+
+test11
+temps : 360s
+echec
+
+test12
+temps : 78s
+distance parcourue epuck0 : 1.30176 m
+Efficacité d'epuck0 : 0.9398
+distance parcourue epuck1 : 1.5997 m
+Efficacité d'epuck1 : 0.640075
+distance parcourue epuck2 : 1.01862 m
+Efficacité d'epuck2 : 0.80959
+distance parcourue epuck3 : 0.807672 m
+Efficacité d'epuck3 : 0.774731
+distance parcourue epuck4 : 1.38413 m
+Efficacité d'epuck4 : 0.883872
+distance parcourue epuck5 : 1.16876 m
+Efficacité d'epuck5 : 0.876082
+distance parcourue epuck6 : 0.849381 m
+Efficacité d'epuck6 : 0.970898
+distance parcourue epuck7 : 0.669826 m
+Efficacité d'epuck7 : 0.934165
+Efficacité : 84.0404 
+
+////////////////////////////////////////
+
+Pour 12 robot : 
+test1
+temps : 30s
+distance parcourue epuck0 : 1.25786 m
+Efficacité d'epuck0 : 0.943512
+distance parcourue epuck1 : 1.09398 m
+Efficacité d'epuck1 : 0.947924
+distance parcourue epuck2 : 0.823912 m
+Efficacité d'epuck2 : 1.09546
+distance parcourue epuck3 : 0.846971 m
+Efficacité d'epuck3 : 0.932055
+distance parcourue epuck4 : 1.14588 m
+Efficacité d'epuck4 : 0.934438
+distance parcourue epuck5 : 1.11984 m
+Efficacité d'epuck5 : 0.809072
+distance parcourue epuck6 : 0.681014 m
+Efficacité d'epuck6 : 1.10745
+distance parcourue epuck7 : 0.561785 m
+Efficacité d'epuck7 : 1.1072
+Efficacité : 96.5151 
+
+
+test2
+temps : 180
+echec
+
+test3
+temps : 35s
+distance parcourue epuck0 : 0.649458 m
+Efficacité d'epuck0 : 0.856446
+distance parcourue epuck1 : 0.824018 m
+Efficacité d'epuck1 : 0.856818
+distance parcourue epuck2 : 1.21513 m
+Efficacité d'epuck2 : 0.717295
+distance parcourue epuck3 : 1.38681 m
+Efficacité d'epuck3 : 0.754912
+distance parcourue epuck4 : 0.388737 m
+Efficacité d'epuck4 : 1.0978
+distance parcourue epuck5 : 0.723882 m
+Efficacité d'epuck5 : 0.828458
+distance parcourue epuck6 : 0.953631 m
+Efficacité d'epuck6 : 0.82052
+distance parcourue epuck7 : 1.12854 m
+Efficacité d'epuck7 : 0.860096
+Efficacité : 81.9836
+
+test4
+temps : 60s
+echec 
+
+test5
+temps : 34s
+distance parcourue epuck0 : 1.33485 m
+Efficacité d'epuck0 : 0.941046
+distance parcourue epuck1 : 1.33701 m
+Efficacité d'epuck1 : 0.839765
+distance parcourue epuck2 : 1.2157 m
+Efficacité d'epuck2 : 0.828479
+distance parcourue epuck3 : 1.27514 m
+Efficacité d'epuck3 : 0.717326
+distance parcourue epuck4 : 1.26821 m
+Efficacité d'epuck4 : 0.88417
+distance parcourue epuck5 : 1.02087 m
+Efficacité d'epuck5 : 0.953415
+distance parcourue epuck6 : 0.810982 m
+Efficacité d'epuck6 : 1.03827
+distance parcourue epuck7 : 0.724372 m
+Efficacité d'epuck7 : 1.01346
+Efficacité : 88.6998 
+
+test6
+temps : 76s
+distance parcourue epuck0 : 3.31052 m
+Efficacité d'epuck0 : 0.254567
+distance parcourue epuck1 : 2.46688 m
+Efficacité d'epuck1 : 0.41367
+distance parcourue epuck2 : 1.95647 m
+Efficacité d'epuck2 : 0.615392
+distance parcourue epuck3 : 2.41367 m
+Efficacité d'epuck3 : 0.576455
+distance parcourue epuck4 : 2.62557 m
+Efficacité d'epuck4 : 0.363426
+distance parcourue epuck5 : 3.60513 m
+Efficacité d'epuck5 : 0.309979
+distance parcourue epuck6 : 4.0598 m
+Efficacité d'epuck6 : 0.31763
+distance parcourue epuck7 : 4.26139 m
+Efficacité d'epuck7 : 0.344391
+Efficacité : 37.6017
+
+test7
+temps : 31s
+distance parcourue epuck0 : 0.569418 m
+Efficacité d'epuck0 : 0.702607
+distance parcourue epuck1 : 0.467871 m
+Efficacité d'epuck1 : 0.913073
+distance parcourue epuck2 : 0.450026 m
+Efficacité d'epuck2 : 1.12888
+distance parcourue epuck3 : 0.619171 m
+Efficacité d'epuck3 : 1.014
+distance parcourue epuck4 : 0.662266 m
+Efficacité d'epuck4 : 0.906069
+distance parcourue epuck5 : 0.754893 m
+Efficacité d'epuck5 : 0.822602
+distance parcourue epuck6 : 0.700303 m
+Efficacité d'epuck6 : 0.978434
+distance parcourue epuck7 : 1.08257 m
+Efficacité d'epuck7 : 0.724845
+Efficacité : 87.7048 
+
+test8
+temps : 26s
+distance parcourue epuck0 : 0.76668 m
+Efficacité d'epuck0 : 0.782671
+distance parcourue epuck1 : 0.664283 m
+Efficacité d'epuck1 : 0.934807
+distance parcourue epuck2 : 0.671425 m
+Efficacité d'epuck2 : 1.02052
+distance parcourue epuck3 : 0.793073 m
+Efficacité d'epuck3 : 0.98944
+distance parcourue epuck4 : 0.876177 m
+Efficacité d'epuck4 : 0.913112
+distance parcourue epuck5 : 0.964581 m
+Efficacité d'epuck5 : 0.847053
+distance parcourue epuck6 : 0.919011 m
+Efficacité d'epuck6 : 0.946767
+distance parcourue epuck7 : 1.11531 m
+Efficacité d'epuck7 : 0.855737
+Efficacité : 90.5767  
+
+test9
+temps : 12s
+distance parcourue epuck0 : 0.397079 m
+Efficacité d'epuck0 : 1.04698
+distance parcourue epuck1 : 0.170397 m
+Efficacité d'epuck1 : 1.52067
+distance parcourue epuck2 : 0.155477 m
+Efficacité d'epuck2 : 0.925889
+distance parcourue epuck3 : 0.138639 m
+Efficacité d'epuck3 : 0.809409
+distance parcourue epuck4 : 0.484013 m
+Efficacité d'epuck4 : 1.11972
+distance parcourue epuck5 : 0.393403 m
+Efficacité d'epuck5 : 1.05676
+distance parcourue epuck6 : 0.353039 m
+Efficacité d'epuck6 : 0.941563
+distance parcourue epuck7 : 0.320722 m
+Efficacité d'epuck7 : 0.971017
+Efficacité : 104.964 
+
+test10
+temps : 52s
+distance parcourue epuck0 : 1.30176 m
+Efficacité d'epuck0 : 0.9398
+distance parcourue epuck1 : 1.5997 m
+Efficacité d'epuck1 : 0.640075
+distance parcourue epuck2 : 1.01862 m
+Efficacité d'epuck2 : 0.80959
+distance parcourue epuck3 : 0.807672 m
+Efficacité d'epuck3 : 0.774731
+distance parcourue epuck4 : 1.38413 m
+Efficacité d'epuck4 : 0.883872
+distance parcourue epuck5 : 1.16876 m
+Efficacité d'epuck5 : 0.876082
+distance parcourue epuck6 : 0.849381 m
+Efficacité d'epuck6 : 0.970898
+distance parcourue epuck7 : 0.669826 m
+Efficacité d'epuck7 : 0.934165
+Efficacité : 84.0404 
+
+test11
+temps : 360s
+echec
+
+test12
+temps : 78s
+distance parcourue epuck0 : 1.30176 m
+Efficacité d'epuck0 : 0.9398
+distance parcourue epuck1 : 1.5997 m
+Efficacité d'epuck1 : 0.640075
+distance parcourue epuck2 : 1.01862 m
+Efficacité d'epuck2 : 0.80959
+distance parcourue epuck3 : 0.807672 m
+Efficacité d'epuck3 : 0.774731
+distance parcourue epuck4 : 1.38413 m
+Efficacité d'epuck4 : 0.883872
+distance parcourue epuck5 : 1.16876 m
+Efficacité d'epuck5 : 0.876082
+distance parcourue epuck6 : 0.849381 m
+Efficacité d'epuck6 : 0.970898
+distance parcourue epuck7 : 0.669826 m
+Efficacité d'epuck7 : 0.934165
+Efficacité : 84.0404

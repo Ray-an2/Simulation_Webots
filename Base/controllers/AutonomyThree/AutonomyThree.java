@@ -1,4 +1,6 @@
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,6 +16,19 @@ import com.cyberbotics.webots.controller.Receiver;
 import com.cyberbotics.webots.controller.Robot;
 
 
+/**
+ * Niveau d'autonomie 3 - version COGNITIVE.
+ * Boucle : PERCEPTION (IR, caméra) -> COMMUNICATION (radio : contenu + direction + force du signal)
+ *          -> DECISION (machine à états) -> ACTION.
+ * Etats : INIT, EXPLORER, OBSTACLE, APPROCHER, REJOINDRE, ARRIVE.
+ * Priorités (haut -> bas) : ARRIVE > OBSTACLE > cible visible/mémorisée (APPROCHER) > balise radio (REJOINDRE) > EXPLORER.
+ * Communication : message unique "STAT;id;statut[;R;delta;dist]" répété toutes les PERIODE_MSG pas.
+ *   statut : E explore, C a vu la cible, A arrivé. Les 3 champs optionnels sont l'INTENTION d'un robot en APPROCHER :
+ *   rayon de l'anneau visé, angle (T->moi vers T->créneau) et distance restante, tous indépendants des repères odométriques.
+ * Coordination : allocation de secteurs d'exploration par rang d'identifiant ; réservation de créneaux avec négociation
+ *   (le plus proche du créneau l'emporte, puis l'id le plus petit) ; seuil d'arrêt élargi quand un anneau est plein.
+ * La position relative d'un voisin vient du signal radio (distance = 1/sqrt(force), direction), sans repère commun.
+ */
 public class AutonomyThree extends Robot {
 	private int timeStep;
 	private DistanceSensor[] distanceSensor;	
@@ -38,11 +53,21 @@ public class AutonomyThree extends Robot {
 	private static final double SEUIL_COTE     = 140;   // IR : obstacle sur le côté (ps2 / ps5)
 	private static final double SEUIL_RALENTI  = 100;   // IR : on ralentit avant d'atteindre SEUIL_OBS
 	private static final double CAM_X          = 0.03;  // m : caméra en avant du centre du robot (à vérifier)
-	private static final double D_ARRIVEE      = 0.10;  // m (depuis le centre) : arrêt, zone superviseur = carré +-0,25
-	private static final double R_ANNEAU1      = 0.12;  // m : 1er anneau de créneaux autour de la cible
-	private static final double R_ANNEAU2      = 0.16;  // m : 2e anneau (si le 1er est plein)
-	private static final double R_ANNEAU3      = 0.19;  // m : 3e anneau (si les deux premiers sont pleins)
-	private static final double R_LIBRE        = 0.10;  // m : un créneau est libre si aucun robot arrivé à moins de ça
+	private static final double D_ARRIVEE      = 0.08;  // m (depuis le centre) : arrêt, zone superviseur = carré +-0,25
+        	private static final double D_ARR_MAX = 0.12; // plafond de la distance d'arrêt
+	private static final double R_ANNEAU1      = D_ARRIVEE;  // m : 1er anneau de créneaux autour de la cible
+	private static final double R_ANNEAU2      = D_ARRIVEE + 0.02;  // m : 2e anneau (si le 1er est plein)
+	private static final double R_ANNEAU3      = D_ARRIVEE + 0.035;  // m : 3e anneau (si les deux premiers sont pleins)
+	private static final double R_CIBLE       = 0.055;  // m : on ne s'approche jamais plus près du centre de la cible (contact ~0,067 : robot 0,037 + cible ~0,03)
+	private static final double R_CONTACT     = 0.08; // m : voisin plus proche que ça devant = contact, interdiction de pousser
+	private static final double SEUIL_CONTACT  = 350;   // IR : au-delà, c'est un contact réel même avec un robot voisin
+	private static final double R_CONTOURNE    = 0.20;  // m : on commence à contourner un robot ARRIVÉ placé sur la trajectoire
+	private static final double R_PASSAGE      = 0.09;  // m : écart latéral en dessous duquel il gêne la trajectoire
+	private static final int    T_SCAN         = 160;    // pas entre deux tours complets en EXPLORER (64 ms par pas)
+	private static final double R_VOISIN       = 0.12;  // m : un robot (radio) plus près que ça devant = voisin, pas un mur
+	private static final int    T_ALLOC        = 8;     // pas avant d'allouer les secteurs d'exploration (tous les robots se sont annoncés)
+	private static final int    CAP_ANNEAU     = 5;     // robots arrivés que contient un anneau : au-delà on élargit l'arrêt
+	private static final double R_LIBRE        = 0.085;  // m : un créneau est libre si aucun robot arrivé à moins de ça
 	private static final int    N_CONFIRM      = 2;     // pas consécutifs sous D_ARRIVEE avant de s'arrêter
 	private static final int    T_PATIENCE     = 150;   // pas sans progrès vers le créneau avant de changer de créneau
 	private static final int    T_MEM          = 600;   // pas pendant lesquels la position mémorisée de la cible reste valable
@@ -53,7 +78,6 @@ public class AutonomyThree extends Robot {
 	private static final int    PERIODE_MSG    = 4;     // pas entre deux messages (4 x 64 ms)
 	private static final int    TTL_VOISIN     = 40;    // pas avant d'oublier un voisin silencieux
 	private static final int    TTL_CIBLE      = 60;    // pas pendant lesquels on reste 'C' après avoir perdu la cible de vue
-	private static final int    N_PERTE        = 15;    // pas sans voir la cible avant d'abandonner APPROCHER
 	private static final int    K_LIBRE        = 12;    // pas libres avant de sortir d'OBSTACLE
 	private static final int    K_LIBRE_REJ    = 35;    // idem si on rejoignait une balise (longe l'obstacle plus longtemps)
 	private static final int    T_MAX          = 60;    // pas max en TOURNER avant demi-tour
@@ -73,8 +97,8 @@ public class AutonomyThree extends Robot {
 	private int stepCount = 0;
 	private char statut = 'E';                       // statut diffusé : E / C / A
 	private final Map<Integer, Voisin> voisins = new HashMap<>();
-	private double cap, lastTargetHeading;
-	private int lostCount = 0, dernierPasCible = -1000;
+	private double cap;                              // cap d'exploration (repère odométrique)
+	private int dernierPasCible = -1000;
 	private int stepsInObstacle = 0, freeSteps = 0, turnDir = 1;
 	private double turnAcc = 0, lastTheta = 0;
 	private double scanAcc = 0, scanLast = 0;
@@ -88,6 +112,13 @@ public class AutonomyThree extends Robot {
 	private int tMemStep = -1000;
 	private double goalX, goalY;
 	private boolean goalValide = false;
+	private double goalR = R_ANNEAU3;                // rayon de l'anneau du créneau visé
+	private boolean balayage = false;                // tour complet en cours (EXPLORER)
+	private double balayageAcc = 0, balayageLast = 0;
+	private int prochainScan = 30;
+	private boolean capAlloue = false;               // secteur d'exploration déjà alloué ?
+	private double goalDelta = 0;                    // angle (T->moi) vers (T->créneau), indépendant de tout repère : transmis aux autres
+	private int nArrives = 0;                        // robots arrivés connus (radio)
 	private int patienceCount = 0;
 	private double dGoalCur = Double.MAX_VALUE;
 	private int slotShift = 0, progStep = 0, esquive = 0, confirmArrive = 0;
@@ -95,6 +126,8 @@ public class AutonomyThree extends Robot {
 
 	/* ===== Perceptions du pas courant ===== */
 	private boolean obstacleProche, devantBloque, gaucheBloque, droiteBloque, cotesProches, voisinProche;
+	private double frontMaxVal = 0;
+	private String objsDbg = "";
 	private double sumGauche, sumDroite, facteurVitesse = 1.0;
 	private CameraRecognitionObject target;
 	private double targetDist = Double.MAX_VALUE, targetBearing = 0;
@@ -182,7 +215,6 @@ public class AutonomyThree extends Robot {
 			case OBSTACLE:   actObstacle();   break;
 			case APPROCHER:  actApprocher();  break;
 			case REJOINDRE:  actRejoindre();  break;
-			case ARRIVE:     actArrive();     break;
 			default: break;
 			}
 		}
@@ -196,6 +228,8 @@ public class AutonomyThree extends Robot {
 		double r;             // distance (m) déduite de la force du signal : s = 1/r^2
 		double bearing;       // angle (rad) dans le repère du robot, > 0 = à gauche
 		int vuAuPas;          // dernier pas où un message a été reçu
+		boolean intention;    // le voisin annonce le créneau qu'il vise ?
+		double iR, iDelta, iDist;   // rayon de l'anneau, angle (T->lui) vers (T->créneau), distance restante au créneau
 	}
 
 	/**
@@ -224,24 +258,31 @@ public class AutonomyThree extends Robot {
 			v.r       = 1.0 / Math.sqrt(s);
 			v.bearing = Math.atan2(dir[1], dir[0]);
 			v.vuAuPas = stepCount;
+			v.intention = false;
+			if (p.length >= 6) {
+				try {
+					v.iR = Double.parseDouble(p[3]); v.iDelta = Double.parseDouble(p[4]); v.iDist = Double.parseDouble(p[5]);
+					v.intention = true;
+				} catch (NumberFormatException e) { /* message sans intention exploitable */ }
+			}
 		}
 	}
 
-	/** Statut annoncé aux autres, déduit de l'état courant */
+	/** Statut annoncé aux autres : A = arrivé, C = a vu la cible (récemment), E = explore */
 	private void updateStatusFromState() {
 		if (state == State.ARRIVE) statut = 'A';
-		else if (target != null || state == State.APPROCHER) statut = 'C';
-		else if (state == State.INIT || state == State.EXPLORER || state == State.REJOINDRE || state == State.OBSTACLE) {
-			// un robot qui a vu la cible récemment reste 'C' un moment (info fraîche) : géré par ttlCible
-			statut = (stepCount - dernierPasCible <= TTL_CIBLE) ? 'C' : 'E';
-		}
+		else if (target != null || state == State.APPROCHER || stepCount - dernierPasCible <= TTL_CIBLE) statut = 'C';
+		else statut = 'E';
 	}
 
 	/** Émet périodiquement le statut (la répétition compense les messages perdus ou lus en retard) */
 	private void sendHeartbeat() {
 		if (id < 0) return;
-		if ((stepCount + id) % PERIODE_MSG == 0)       // décalage par id : évite que tous émettent au même pas
-			broadcastMessage("STAT;" + id + ";" + statut);
+		if ((stepCount + id) % PERIODE_MSG != 0) return;   // décalage par id : évite que tous émettent au même pas
+		String msg = "STAT;" + id + ";" + statut;
+		if (statut != 'A' && state == State.APPROCHER && goalValide && dGoalCur < Double.MAX_VALUE)   // INTENTION : créneau visé
+			msg += ";" + String.format(Locale.US, "%.3f;%.3f;%.3f", goalR, goalDelta, dGoalCur);
+		broadcastMessage(msg);
 	}
 
 	/** Oublie les voisins silencieux depuis trop longtemps */
@@ -264,11 +305,15 @@ public class AutonomyThree extends Robot {
 	private void perceive() {
 		purgeVoisins();
 		voisinProche = false;                                   // un robot (radio) tout proche devant : ce n'est pas un mur
-		for (Voisin v : voisins.values())
-			if (v.r < 0.12 && Math.abs(v.bearing) < 1.3) voisinProche = true;
+		nArrives = 0;
+		for (Voisin v : voisins.values()) {
+			if (v.r < R_VOISIN && Math.abs(v.bearing) < 1.3) voisinProche = true;
+			if (v.statut == 'A') nArrives++;
+		}
 		double[] ps = readDistanceSensorValues();
 		// ps0,ps1 : avant-droit ; ps2 : droite ; ps5 : gauche ; ps6,ps7 : avant-gauche
 		double frontMax = Math.max(Math.max(ps[0], ps[1]), Math.max(ps[6], ps[7]));
+		frontMaxVal = frontMax;
 		devantBloque   = Math.max(ps[0], ps[7]) > SEUIL_OBS;
 		droiteBloque   = Math.max(ps[1], ps[2]) > SEUIL_OBS;
 		gaucheBloque   = Math.max(ps[5], ps[6]) > SEUIL_OBS;
@@ -286,6 +331,14 @@ public class AutonomyThree extends Robot {
 			targetDist = Math.hypot(p[0] + CAM_X, p[1]);                  // distance depuis le CENTRE du robot
 			dernierPasCible = stepCount;
 			rawX = p[0]; rawY = p[1]; rawZ = p.length > 2 ? p[2] : 0;        // mesure brute (diagnostic)
+			if (DEBUG && targetDist < 0.25) {                                  // tout ce que la caméra reconnaît (diagnostic)
+				StringBuilder sb = new StringBuilder();
+				for (CameraRecognitionObject o : detected) {
+					double[] q = o.getPosition();
+					sb.append(o.getModel()).append('(').append(String.format("%.2f;%.2f", q[0], q[1])).append(") ");
+				}
+				objsDbg = sb.toString();
+			}
 			if (targetDist < 1.5) {                                            // mémorise la cible dans MON repère odométrique
 				Double[] me = getPosition();
 				double th = odometry.getTheta();
@@ -298,7 +351,6 @@ public class AutonomyThree extends Robot {
 		} else {
 			targetDist = Double.MAX_VALUE;
 		}
-
 	}
 
 	/* ================= DECISION ================= */
@@ -306,20 +358,25 @@ public class AutonomyThree extends Robot {
 	private void updateState() {
 		if (state == State.INIT) {
 			String name = getName();                       // "epuck0", "epuck1", ... (superviseur)
-			id = Integer.parseInt(name.replaceAll("[^0-9]", ""));
+			String digits = name.replaceAll("[^0-9]", "");
+			id = digits.isEmpty() ? Math.abs(name.hashCode()) % 1000 : Integer.parseInt(digits);
 			cap = normAngle(Math.PI / 2 + id * ANGLE_OR);  // caps répartis sans connaître N
 			changeState(State.EXPLORER);
 			return;
 		}
 
+		// Allocation EXPLICITE des secteurs d'exploration : rang de mon id parmi les robots annoncés.
+		if (!capAlloue && stepCount >= T_ALLOC) allouerSecteur();
+
 		// G1 : arrivée (tous états). Distance depuis le CENTRE, confirmée sur N_CONFIRM pas consécutifs
-		double dArr = D_ARRIVEE + 0.02 * Math.min(patienceCount, 2);       // s'élargit un peu si l'anneau est plein
-		boolean creneauOk = state != State.APPROCHER || dGoalCur < 0.06 || patienceCount > 0;
-		if (target != null && targetDist < dArr && creneauOk) {
+		// L'arrêt s'élargit COLLECTIVEMENT : chaque anneau plein (CAP_ANNEAU arrivés connus) repousse le seuil ; la patience reste un secours
+		double dArr = Math.min(D_ARR_MAX, D_ARRIVEE + 0.01 + 0.015 * Math.min(2, nArrives / CAP_ANNEAU) + 0.01 * Math.min(patienceCount, 2));
+		boolean creneauAtteint = state == State.APPROCHER && goalValide && dGoalCur < 0.04 && targetDist < Math.min(D_ARR_MAX, goalR + 0.015);
+		if (target != null && (targetDist < dArr || creneauAtteint)) {
 			if (++confirmArrive >= N_CONFIRM) {
 				if (DEBUG) System.out.println("[epuck" + id + "] ARRIVE dCentre=" + String.format("%.3f", targetDist)
 						+ " raw=(" + String.format("%.3f;%.3f;%.3f", rawX, rawY, rawZ) + ") pas=" + stepCount
-						+ " tSim=" + (int) (getTime() * 1000) + "ms");
+						+ " tSim=" + (int) (getTime() * 1000) + "ms nA=" + nArrives + " objets=" + objsDbg);
 				changeState(State.ARRIVE);
 				return;
 			}
@@ -336,7 +393,7 @@ public class AutonomyThree extends Robot {
 			break;
 
 		case APPROCHER:
-			if (obstacleProche && !voisinProche) { changeState(State.OBSTACLE); break; }
+			if (obstacleProche && (!voisinProche || frontMaxVal > SEUIL_CONTACT)) { changeState(State.OBSTACLE); break; }
 			if (!memoireCibleValide()) changeState(balise ? State.REJOINDRE : State.EXPLORER);
 			break;
 
@@ -367,7 +424,8 @@ public class AutonomyThree extends Robot {
 		if (next == State.APPROCHER) {
 			progStep = stepCount; progBest = Double.MAX_VALUE; goalValide = false; esquive = 0; dGoalCur = Double.MAX_VALUE;
 		}
-		lostCount = 0;
+		balayage = false;                                    // un tour interrompu est abandonné
+		if (next == State.EXPLORER) prochainScan = Math.max(prochainScan, stepCount + 20);
 		scanAcc = 0;
 		scanLast = odometry.getTheta();
 		state = next;
@@ -381,8 +439,7 @@ public class AutonomyThree extends Robot {
 			double moved = Math.hypot(pos[0] - stuckX, pos[1] - stuckY);
 			if (moved < 0.02 && transSteps >= 20) {     // il a "voulu avancer" mais n'a pas bougé
 				if (DEBUG) System.out.println("[epuck" + id + "] t=" + stepCount + " BLOQUE -> demi-tour");
-				previousState = (state == State.OBSTACLE) ? previousState : state;
-				state = State.OBSTACLE;
+				if (state != State.OBSTACLE) changeState(State.OBSTACLE);   // mémorise previousState
 				startDemiTour();
 			}
 			stuckX = pos[0]; stuckY = pos[1];
@@ -392,9 +449,35 @@ public class AutonomyThree extends Robot {
 
 	/* ================= ACTIONS ================= */
 
+	/**
+	 * Allocation de secteurs : chaque robot classe les identifiants entendus (le sien compris) et prend le secteur
+	 * correspondant à son rang : cap = 2*pi*rang/N'. Valable quand les repères odométriques partagent la même orientation
+	 * initiale (superviseur RANDOM=false) ; sinon c'est équivalent à une répartition arbitraire, sans dommage.
+	 */
+	private void allouerSecteur() {
+		List<Integer> ids = new ArrayList<>(voisins.keySet());
+		ids.add(id);
+		Collections.sort(ids);
+		int rang = ids.indexOf(id);
+		cap = normAngle(Math.PI / 2 + 2 * Math.PI * rang / ids.size());
+		capAlloue = true;
+		if (DEBUG) System.out.println("[epuck" + id + "] t=" + stepCount + " SECTEUR " + (rang + 1) + "/" + ids.size());
+	}
+
 	/** EXPLORER : cap fixe (golden angle) + séparation entre robots */
 	private void actExplorer() {
-		steerSep(normAngle(cap - odometry.getTheta()), V_EXPLORE);
+		double th = odometry.getTheta();
+		if (balayage) {                                          // tour complet sur place : champ de vision 360°
+			balayageAcc += Math.abs(normAngle(th - balayageLast));
+			balayageLast = th;
+			if (balayageAcc >= 2 * Math.PI) { balayage = false; prochainScan = stepCount + T_SCAN; }
+			else { pivot(1); return; }
+		} else if (stepCount >= prochainScan && !obstacleProche) {
+			balayage = true; balayageAcc = 0; balayageLast = th;
+			pivot(1);
+			return;
+		}
+		steerSep(normAngle(cap - th), V_EXPLORE);
 	}
 
 	/**
@@ -436,7 +519,9 @@ public class AutonomyThree extends Robot {
 
 		if (dGoal > 0.05) {
 			scanAcc = 0;
-			steerSep(Math.atan2(gy, gx), V_APPROCHE * (dGoal < 0.15 ? 0.7 : 1.0));
+			double v = V_APPROCHE * (dGoal < 0.15 ? 0.7 : 1.0);
+			if(target != null && targetDist < 0.20) v= Math.min(v,25);
+			steerSep(Math.atan2(gy, gx), v);
 		} else if (target != null) {
 			scanAcc = 0;
 			steerSep(targetBearing, 25);                      // créneau atteint : on finit de s'approcher doucement
@@ -450,28 +535,45 @@ public class AutonomyThree extends Robot {
 	/** Choisit, sur 3 anneaux autour de la cible mémorisée, le créneau libre le plus proche (repère odométrique) */
 	private void choisirCreneau(Double[] me, double th) {
 		double[] radii = { R_ANNEAU1, R_ANNEAU2, R_ANNEAU3 };
-		List<double[]> arrives = new ArrayList<>();           // positions des robots arrivés, déduites de la radio
-		for (Voisin v : voisins.values())
-			if (v.statut == 'A')
-				arrives.add(new double[] { me[0] + v.r * Math.cos(th + v.bearing), me[1] + v.r * Math.sin(th + v.bearing) });
+		// Créneaux indisponibles : {x, y, distance restante du réservant (-1 = robot arrivé, toujours bloquant), id}
+		List<double[]> arrives = new ArrayList<>();
+		for (Map.Entry<Integer, Voisin> e : voisins.entrySet()) {
+			Voisin v = e.getValue();
+			double nx = me[0] + v.r * Math.cos(th + v.bearing), ny = me[1] + v.r * Math.sin(th + v.bearing);
+			if (v.statut == 'A') {
+				arrives.add(new double[] { nx, ny, -1, e.getKey() });
+			} else if (v.intention) {                               // créneau RÉSERVÉ : reconstruit autour de MA cible mémorisée
+				double a0 = Math.atan2(ny - tMemY, nx - tMemX);       // direction T->voisin dans mon repère
+				arrives.add(new double[] { tMemX + v.iR * Math.cos(a0 + v.iDelta), tMemY + v.iR * Math.sin(a0 + v.iDelta),
+						v.iDist, e.getKey() });
+			}
+		}
 
-		double best = Double.MAX_VALUE, bx = tMemX, by = tMemY;
+		double best = Double.MAX_VALUE, bx = tMemX, by = tMemY, bR = R_ANNEAU3;
 		for (int ring = 0; ring < 3; ring++) {
 			for (int j = 0; j < 18; j++) {
 				double a = Math.toRadians(20.0 * j + 7.0 * slotShift);
 				double cx = tMemX + radii[ring] * Math.cos(a), cy = tMemY + radii[ring] * Math.sin(a);
 				boolean libre = true;
 				double pen = 0;
+				double dMoi = Math.hypot(cx - me[0], cy - me[1]);
 				for (double[] q : arrives) {
-					if (Math.hypot(cx - q[0], cy - q[1]) < R_LIBRE) { libre = false; break; }
-					if (distSegment(me[0], me[1], cx, cy, q[0], q[1]) < 0.09) pen += 0.4;   // chemin barré par un arrivé
+					if (Math.hypot(cx - q[0], cy - q[1]) < R_LIBRE) {
+						// négociation : un arrivé bloque toujours ; un réservant bloque s'il est plus proche du créneau que moi
+						// (à égalité à 2 cm près, l'id le plus petit l'emporte)
+						boolean bloque = q[2] < 0 || q[2] < dMoi - 0.02 || (Math.abs(q[2] - dMoi) <= 0.02 && q[3] < id);
+						if (bloque) { libre = false; break; }
+					}
+					if (q[2] < 0 && distSegment(me[0], me[1], cx, cy, q[0], q[1]) < 0.09) pen += 0.4;   // chemin barré par un arrivé
 				}
 				if (!libre) continue;
+				if (distSegment(me[0], me[1], cx, cy, tMemX, tMemY) < R_CIBLE) pen += 1.0;   // le chemin frôle la cible
 				double score = Math.hypot(cx - me[0], cy - me[1]) + pen + ring * 0.1;
-				if (score < best) { best = score; bx = cx; by = cy; }
+				if (score < best) { best = score; bx = cx; by = cy; bR = radii[ring]; }
 			}
 		}
-		goalX = bx; goalY = by; goalValide = true;
+		goalX = bx; goalY = by; goalR = bR; goalValide = true;
+		goalDelta = normAngle(Math.atan2(by - tMemY, bx - tMemX) - Math.atan2(me[1] - tMemY, me[0] - tMemX));
 	}
 
 	/** Distance du point (cx,cy) au segment [(px,py);(qx,qy)] */
@@ -613,8 +715,40 @@ public class AutonomyThree extends Robot {
 			ry += w * (ay + 0.6 * ax);
 			if (v.r < R_FREIN && Math.abs(v.bearing) < 0.7) vMul = Math.min(vMul, 0.5);   // voisin devant : ralentir
 		}
+		if (target != null && targetDist < R_CIBLE) {          // trop près de la cible : on recule franchement
+			double w = 2.0 * (R_CIBLE - targetDist) / R_CIBLE;
+			rx += w * (-Math.cos(targetBearing));
+			ry += w * (-Math.sin(targetBearing));
+			vMul = Math.min(vMul, 0.5);
+		}
 		dx += K_SEP * rx;
 		dy += K_SEP * ry;
+
+		// Robots ARRIVÉS = obstacles fixes : contournement ANTICIPÉ. Un arrivé devant, sur la trajectoire,
+		// dévie la direction voulue du côté opposé à son décalage, de plus en plus fort à mesure qu'on approche.
+		for (Voisin v : voisins.values()) {
+			if (v.statut != 'A' || v.r > R_CONTOURNE || Math.cos(v.bearing) < 0.5) continue;
+			double nx = Math.cos(v.bearing), ny = Math.sin(v.bearing);
+			if (Math.abs(v.r * ny) > R_PASSAGE) continue;                 // décalé sur le côté : ne gêne pas
+			double wk = 1.2 * (R_CONTOURNE - v.r) / R_CONTOURNE;
+			dx += wk * (ny >= 0 ? ny : -ny);
+			dy += wk * (ny >= 0 ? -nx : nx);
+		}
+
+		// Interdiction de POUSSER un robot : voisin devant et au contact => on retire de la direction voulue
+		// la composante qui va vers lui (on glisse le long de lui, côté droit) et on ralentit.
+		boolean contact = false;
+		for (Voisin v : voisins.values()) {
+			if (v.r >= R_CONTACT || Math.cos(v.bearing) < 0.2) continue;
+			double nx = Math.cos(v.bearing), ny = Math.sin(v.bearing);
+			double dot = dx * nx + dy * ny;
+			if (dot > 0) { dx -= dot * nx; dy -= dot * ny; dx += 0.3 * ny; dy -= 0.3 * nx; }
+			contact = true;
+		}
+		if (contact) {
+			vMul = Math.min(vMul, 0.4);
+			if (Math.hypot(dx, dy) < 1e-3) { dx = 0; dy = -1; }
+		}
 		steer(Math.atan2(dy, dx), speed * vMul * facteurVitesse);
 	}
 
