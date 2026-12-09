@@ -16,7 +16,6 @@ import com.cyberbotics.webots.controller.Receiver;
 import com.cyberbotics.webots.controller.Robot;
 
 
-
 public class AutonomyThree extends Robot {
 	private int timeStep;
 	private DistanceSensor[] distanceSensor;	
@@ -32,11 +31,11 @@ public class AutonomyThree extends Robot {
 	private LED[] leds;
 
 
-	/* ===== Etats ===== */
+	/* Etats */
 	private enum State { INIT, EXPLORER, OBSTACLE, APPROCHER, REJOINDRE, ARRIVE }
 	private enum ObsState { EVALUER, TOURNER, RETURN, AVANCER }
 
-	/* ===== Paramètres ===== */
+	/*  Paramètres */
 	private static final double SEUIL_OBS      = 150;   // IR : obstacle "proche" (avant)
 	private static final double SEUIL_COTE     = 140;   // IR : obstacle sur le côté (ps2 / ps5)
 	private static final double SEUIL_RALENTI  = 100;   // IR : on ralentit avant d'atteindre SEUIL_OBS
@@ -77,7 +76,7 @@ public class AutonomyThree extends Robot {
 	private static final double ANGLE_OR       = 2.39996323;  // 137,5 deg : répartit les caps sans connaître N
 	private static final boolean DEBUG         = true;
 
-	/* ===== Mémoire ===== */
+	/*  Mémoire */
 	private State state = State.INIT;
 	private State previousState = State.EXPLORER;
 	private ObsState obsState = ObsState.EVALUER;
@@ -94,7 +93,7 @@ public class AutonomyThree extends Robot {
 	private double stuckX = 0, stuckY = 0;
 	private int transSteps = 0;                      // pas avec translation commandée dans la fenêtre courante
 
-	/* ===== Cible mémorisée (repère odométrique du robot) et créneau visé ===== */
+	/*  Cible mémorisée (repère odométrique du robot) et créneau visé  */
 	private double tMemX, tMemY;
 	private boolean tMemValid = false;
 	private int tMemStep = -1000;
@@ -112,7 +111,7 @@ public class AutonomyThree extends Robot {
 	private int slotShift = 0, progStep = 0, esquive = 0, confirmArrive = 0;
 	private double progBest = Double.MAX_VALUE, escapeDir = 0, rawX, rawY, rawZ;
 
-	/* ===== Perceptions du pas courant ===== */
+	/*  Perceptions du pas courant  */
 	private boolean obstacleProche, devantBloque, gaucheBloque, droiteBloque, cotesProches, voisinProche;
 	private double frontMaxVal = 0;
 	private String objsDbg = "";
@@ -189,7 +188,7 @@ public class AutonomyThree extends Robot {
 			readMessages();                  // vide TOUTE la boîte + relève direction/force du signal
 			perceive();                      // IR + caméra
 			updateStatusFromState();
-			sendHeartbeat();                 // message périodique (robustesse aux pertes)
+			sendHeartbeat();                 // message périodique
 
 			if (state == State.ARRIVE) {     // état absorbant : reste immobile et continue d'émettre
 				actArrive();
@@ -208,9 +207,9 @@ public class AutonomyThree extends Robot {
 		}
 	}
 
-	/* ================= COMMUNICATION ================= */
+	/*  COMMUNICATION  */
 
-	/** Ce que ce robot sait d'un voisin, déduit d'un message radio : "où" (direction+distance) et "quoi" (statut) */
+	/** Ce que ce robot sait d'un voisin */
 	private static class Voisin {
 		char statut;          // 'E' explore, 'C' a vu la cible, 'A' arrivé
 		double r;             // distance (m) déduite de la force du signal : s = 1/r^2
@@ -221,7 +220,7 @@ public class AutonomyThree extends Robot {
 	}
 
 	/**
-	 * Lit TOUS les messages en attente. Pour chaque paquet on relève, AVANT nextPacket() :
+	 * Lit TOUS les messages en attente. Pour chaque paquet, on relève AVANT nextPacket() :
 	 * le contenu, la direction de l'émetteur et la force du signal (=> position relative de l'émetteur).
 	 * Format : "STAT;id;statut"
 	 */
@@ -288,11 +287,11 @@ public class AutonomyThree extends Robot {
 		return best;
 	}
 
-	/* ================= PERCEPTION ================= */
+	/*  PERCEPTION  */
 
 	private void perceive() {
 		purgeVoisins();
-		voisinProche = false;                                   // un robot (radio) tout proche devant : ce n'est pas un mur
+		voisinProche = false; // un robot (radio) tout proche devant : ce n'est pas un mur
 		nArrives = 0;
 		for (Voisin v : voisins.values()) {
 			if (v.r < R_VOISIN && Math.abs(v.bearing) < 1.3) voisinProche = true;
@@ -307,7 +306,7 @@ public class AutonomyThree extends Robot {
 		gaucheBloque   = Math.max(ps[5], ps[6]) > SEUIL_OBS;
 		cotesProches   = Math.max(ps[2], ps[5]) > SEUIL_COTE;
 		obstacleProche = frontMax > SEUIL_OBS;
-		facteurVitesse = frontMax > SEUIL_RALENTI ? 0.6 : 1.0;          // ralentit à l'approche
+		facteurVitesse = frontMax > SEUIL_RALENTI ? 0.6 : 1.0; // ralentit à l'approche
 		sumDroite = ps[0] + ps[1] + ps[2];
 		sumGauche = ps[7] + ps[6] + ps[5];
 
@@ -316,10 +315,10 @@ public class AutonomyThree extends Robot {
 		if (target != null) {
 			double[] p = target.getPosition();
 			targetBearing = Math.atan2(p[1], p[0] + CAM_X);
-			targetDist = Math.hypot(p[0] + CAM_X, p[1]);                  // distance depuis le CENTRE du robot
+			targetDist = Math.hypot(p[0] + CAM_X, p[1]); // distance depuis le CENTRE du robot
 			dernierPasCible = stepCount;
-			rawX = p[0]; rawY = p[1]; rawZ = p.length > 2 ? p[2] : 0;        // mesure brute (diagnostic)
-			if (DEBUG && targetDist < 0.25) {                                  // tout ce que la caméra reconnaît (diagnostic)
+			rawX = p[0]; rawY = p[1]; rawZ = p.length > 2 ? p[2] : 0; // mesure brute (diagnostic)
+			if (DEBUG && targetDist < 0.25) { // tout ce que la caméra reconnaît (diagnostic)
 				StringBuilder sb = new StringBuilder();
 				for (CameraRecognitionObject o : detected) {
 					double[] q = o.getPosition();
@@ -327,7 +326,7 @@ public class AutonomyThree extends Robot {
 				}
 				objsDbg = sb.toString();
 			}
-			if (targetDist < 1.5) {                                            // mémorise la cible dans MON repère odométrique
+			if (targetDist < 1.5) { // mémorise la cible dans MON repère odométrique
 				Double[] me = getPosition();
 				double th = odometry.getTheta();
 				double tx = p[0] + CAM_X, ty = p[1];
@@ -341,11 +340,11 @@ public class AutonomyThree extends Robot {
 		}
 	}
 
-	/* ================= DECISION ================= */
+	/*  DECISION  */
 
 	private void updateState() {
 		if (state == State.INIT) {
-			String name = getName();                       // "epuck0", "epuck1", ... (superviseur)
+			String name = getName(); // "epuck0", "epuck1", ... (superviseur)
 			String digits = name.replaceAll("[^0-9]", "");
 			id = digits.isEmpty() ? Math.abs(name.hashCode()) % 1000 : Integer.parseInt(digits);
 			cap = normAngle(Math.PI / 2 + id * ANGLE_OR);  // caps répartis sans connaître N
@@ -375,9 +374,9 @@ public class AutonomyThree extends Robot {
 		boolean balise = meilleureBalise() != null;
 		switch (state) {
 		case EXPLORER:
-			if (obstacleProche)              changeState(State.OBSTACLE);   // G2
-			else if (target != null)         changeState(State.APPROCHER);  // G3
-			else if (balise)                 changeState(State.REJOINDRE);  // G4 : cible connue par message
+			if (obstacleProche) changeState(State.OBSTACLE);   // G2
+			else if (target != null) changeState(State.APPROCHER);  // G3
+			else if (balise) changeState(State.REJOINDRE);  // G4 : cible connue par message
 			break;
 
 		case APPROCHER:
@@ -386,9 +385,9 @@ public class AutonomyThree extends Robot {
 			break;
 
 		case REJOINDRE:
-			if (obstacleProche)              { changeState(State.OBSTACLE);  break; }
-			if (target != null)              { changeState(State.APPROCHER); break; }
-			if (!balise)                     changeState(State.EXPLORER);    // plus d'info fraîche
+			if (obstacleProche) { changeState(State.OBSTACLE);  break; }
+			if (target != null) { changeState(State.APPROCHER); break; }
+			if (!balise) changeState(State.EXPLORER);    // plus d'info fraîche
 			break;
 
 		case OBSTACLE:
@@ -412,7 +411,7 @@ public class AutonomyThree extends Robot {
 		if (next == State.APPROCHER) {
 			progStep = stepCount; progBest = Double.MAX_VALUE; goalValide = false; esquive = 0; dGoalCur = Double.MAX_VALUE;
 		}
-		balayage = false;                                    // un tour interrompu est abandonné
+		balayage = false; // un tour interrompu est abandonné
 		if (next == State.EXPLORER) prochainScan = Math.max(prochainScan, stepCount + 20);
 		scanAcc = 0;
 		scanLast = odometry.getTheta();
@@ -435,7 +434,7 @@ public class AutonomyThree extends Robot {
 		}
 	}
 
-	/* ================= ACTIONS ================= */
+	/*  ACTIONS  */
 
 	/**
 	 * Allocation de secteurs : chaque robot classe les identifiants entendus (le sien compris) et prend le secteur
@@ -455,7 +454,7 @@ public class AutonomyThree extends Robot {
 	/** EXPLORER : cap fixe (golden angle) + séparation entre robots */
 	private void actExplorer() {
 		double th = odometry.getTheta();
-		if (balayage) {                                          // tour complet sur place : champ de vision 360°
+		if (balayage) { // tour complet sur place : champ de vision 360°
 			balayageAcc += Math.abs(normAngle(th - balayageLast));
 			balayageLast = th;
 			if (balayageAcc >= 2 * Math.PI) { balayage = false; prochainScan = stepCount + T_SCAN; }
@@ -480,7 +479,7 @@ public class AutonomyThree extends Robot {
 		double dTh = Math.abs(normAngle(th - scanLast));
 		scanLast = th;
 
-		if (esquive > 0) {                                   // manœuvre d'évitement après un blocage prolongé
+		if (esquive > 0) { // manœuvre d'évitement après un blocage prolongé
 			esquive--;
 			steerSep(escapeDir, V_EXPLORE);
 			return;
@@ -488,7 +487,7 @@ public class AutonomyThree extends Robot {
 		if (!goalValide || stepCount % 5 == 0) choisirCreneau(me, th);
 
 		double dx = goalX - me[0], dy = goalY - me[1];
-		double gx =  Math.cos(th) * dx + Math.sin(th) * dy;   // créneau dans le repère du robot (x avant, y gauche)
+		double gx =  Math.cos(th) * dx + Math.sin(th) * dy; // créneau dans le repère du robot (x avant, y gauche)
 		double gy = -Math.sin(th) * dx + Math.cos(th) * dy;
 		double dGoal = Math.hypot(gx, gy);
 		dGoalCur = dGoal;
@@ -512,8 +511,8 @@ public class AutonomyThree extends Robot {
 			steerSep(Math.atan2(gy, gx), v);
 		} else if (target != null) {
 			scanAcc = 0;
-			steerSep(targetBearing, 25);                      // créneau atteint : on finit de s'approcher doucement
-		} else {                                              // créneau atteint mais cible invisible : scan, sinon mémoire fausse
+			steerSep(targetBearing, 25); // créneau atteint : on finit de s'approcher doucement
+		} else { // créneau atteint mais cible invisible : scan, sinon mémoire fausse
 			scanAcc += dTh;
 			if (scanAcc >= 2 * Math.PI) { tMemValid = false; scanAcc = 0; }
 			else pivot(1);
@@ -530,8 +529,8 @@ public class AutonomyThree extends Robot {
 			double nx = me[0] + v.r * Math.cos(th + v.bearing), ny = me[1] + v.r * Math.sin(th + v.bearing);
 			if (v.statut == 'A') {
 				arrives.add(new double[] { nx, ny, -1, e.getKey() });
-			} else if (v.intention) {                               // créneau RÉSERVÉ : reconstruit autour de MA cible mémorisée
-				double a0 = Math.atan2(ny - tMemY, nx - tMemX);       // direction T->voisin dans mon repère
+			} else if (v.intention) {  // créneau RÉSERVÉ : reconstruit autour de MA cible mémorisée
+				double a0 = Math.atan2(ny - tMemY, nx - tMemX); // direction T->voisin dans mon repère
 				arrives.add(new double[] { tMemX + v.iR * Math.cos(a0 + v.iDelta), tMemY + v.iR * Math.sin(a0 + v.iDelta),
 						v.iDist, e.getKey() });
 			}
@@ -586,7 +585,7 @@ public class AutonomyThree extends Robot {
 		if (b == null) { actExplorer(); return; }
 
 		if (b.r < R_SCAN) {
-			if (tangentSteps > 0) {                                 // contournement de la balise
+			if (tangentSteps > 0) { // contournement de la balise
 				tangentSteps--;
 				steerSep(normAngle(b.bearing + Math.PI / 2 * turnSide), V_APPROCHE);
 				return;
@@ -595,10 +594,10 @@ public class AutonomyThree extends Robot {
 			double th = odometry.getTheta();
 			scanAcc += Math.abs(normAngle(th - scanLast));
 			scanLast = th;
-			if (scanAcc >= 2 * Math.PI) {                           // tour complet sans voir la cible
+			if (scanAcc >= 2 * Math.PI) { // tour complet sans voir la cible
 				scanAcc = 0;
 				tangentSteps = 25;
-				turnSide = -turnSide;                               // alterne le sens de contournement
+				turnSide = -turnSide; // alterne le sens de contournement
 			} else {
 				pivot(1);
 			}
@@ -680,7 +679,7 @@ public class AutonomyThree extends Robot {
 		turnDir = (sumGauche > sumDroite) ? -1 : +1;
 	}
 
-	/* ================= DEPLACEMENT ================= */
+	/*  DEPLACEMENT  */
 
 	private void pivot(int dir) {
 		move(-dir * V_PIVOT, dir * V_PIVOT);
@@ -717,7 +716,7 @@ public class AutonomyThree extends Robot {
 		for (Voisin v : voisins.values()) {
 			if (v.statut != 'A' || v.r > R_CONTOURNE || Math.cos(v.bearing) < 0.5) continue;
 			double nx = Math.cos(v.bearing), ny = Math.sin(v.bearing);
-			if (Math.abs(v.r * ny) > R_PASSAGE) continue;                 // décalé sur le côté : ne gêne pas
+			if (Math.abs(v.r * ny) > R_PASSAGE) continue; // décalé sur le côté : ne gêne pas
 			double wk = 1.2 * (R_CONTOURNE - v.r) / R_CONTOURNE;
 			dx += wk * (ny >= 0 ? ny : -ny);
 			dy += wk * (ny >= 0 ? -nx : nx);
