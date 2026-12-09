@@ -16,19 +16,7 @@ import com.cyberbotics.webots.controller.Receiver;
 import com.cyberbotics.webots.controller.Robot;
 
 
-/**
- * Niveau d'autonomie 3 - version COGNITIVE.
- * Boucle : PERCEPTION (IR, caméra) -> COMMUNICATION (radio : contenu + direction + force du signal)
- *          -> DECISION (machine à états) -> ACTION.
- * Etats : INIT, EXPLORER, OBSTACLE, APPROCHER, REJOINDRE, ARRIVE.
- * Priorités (haut -> bas) : ARRIVE > OBSTACLE > cible visible/mémorisée (APPROCHER) > balise radio (REJOINDRE) > EXPLORER.
- * Communication : message unique "STAT;id;statut[;R;delta;dist]" répété toutes les PERIODE_MSG pas.
- *   statut : E explore, C a vu la cible, A arrivé. Les 3 champs optionnels sont l'INTENTION d'un robot en APPROCHER :
- *   rayon de l'anneau visé, angle (T->moi vers T->créneau) et distance restante, tous indépendants des repères odométriques.
- * Coordination : allocation de secteurs d'exploration par rang d'identifiant ; réservation de créneaux avec négociation
- *   (le plus proche du créneau l'emporte, puis l'id le plus petit) ; seuil d'arrêt élargi quand un anneau est plein.
- * La position relative d'un voisin vient du signal radio (distance = 1/sqrt(force), direction), sans repère commun.
- */
+
 public class AutonomyThree extends Robot {
 	private int timeStep;
 	private DistanceSensor[] distanceSensor;	
